@@ -5,7 +5,7 @@
 %  Built from RF_PROJECT.tex via \include{dmix/dmix}
 % =============================================================================
 
-\chapter{DMIX -- Down-Conversion Mixer}
+\chapter{DMIX -- Down-Conversion Mixer and Low-Pass Filter}
 \label{ch:dmix}
 
 \blockowner{Michał Słupski}
@@ -60,10 +60,24 @@ to DMIX.
 \section{Overview}
 
 \subsection{Architecture}
-\placeholder{mixer topology, LO drive, output load and AC coupling}
+
+	\begin{figure}[htbp]
+		\centering
+		\includegraphics[width=0.85\textwidth]{../dmix/images/Gilbert-cell-mixer.webp}
+		\caption{Double Balanced Gilbert Cell Mixer Architecture}
+		\label{fig:dmix-gilbert-architecture}
+	\end{figure}
+
 
 \subsection{Schematic}
-\figplaceholder{DMIX schematic}{fig:dmix-schematic}
+
+	\begin{figure}[htbp]
+		\centering
+		\includegraphics[width=0.85\textwidth]{../dmix/images/Gilbert_architecture.png}
+		\caption{Gilbert Cell Mixer Schematic with LPF}
+		\label{fig:dmix-schematic}
+	\end{figure}
+
 
 \subsection{Operating point and bias}
 \placeholder{bias circuit, transistor sizes, currents}
