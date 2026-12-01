@@ -1,0 +1,176 @@
+# Default parameter set: LaTeX requirements v0.4 (PLAN.md §6).
+# Values marked '# A' are model assumptions that are not in the LaTeX documentation.
+# Do not change a value here without the owner's request: the golden tests depend on it.
+schema_version: 1
+meta:
+  name: "LaTeX requirements v0.4"
+  source: "integrator/integrator.tex + block chapters, 2026-11-27"
+  author: ""
+  created: "2026-12-01"
+  notes: "Default set. Values = block budgets."
+
+system:
+  f_lo_hz: 6.0e9                 # SYS-02
+  channel_bw_hz: 20.0e6          # SYS-02
+  noise_bw_lo_hz: 1.0e6          # in-band noise integration (DMIX-14/VGA-14: 1-10 MHz)
+  noise_bw_hi_hz: 10.0e6
+  temperature_k: 290.0
+  z0_ohm: 50.0                   # SYS-05
+  vdd_v: 1.1                     # SYS-04
+  vdd_pa_v: 2.0                  # SYS-04
+  rx_pin_min_dbm: -82.0          # SYS-07
+  rx_pin_max_dbm: -30.0          # SYS-07
+  rx_p1db_target_dbm: -22.0      # BUD-02
+  tx_pout_dbm: 16.0              # SYS-08
+  tx_backoff_db: 8.0             # SYS-08
+  papr_db: 10.0                  # integrator ADC table (OFDM PAPR)
+  required_snr_db: 9.0           # A: SNR needed at sensitivity (spec: −82 dBm with NF 10 dB -> 9 dB)
+  noise_convention: "project"    # project | ssb_folded | dsb  (section 7.2)
+
+sim:
+  fs_rf_hz: 48.0e9               # A: covers LO harmonics up to 18 GHz
+  fs_bb_hz: 240.0e6              # A: = fs_rf / 200
+  t_settle_s: 2.0e-6
+  t_meas_s: 10.0e-6              # FFT window -> 100 kHz bin grid
+  seed: 1
+  noise_enabled: true
+  flicker_enabled: false
+  phase_noise_enabled: false
+
+lo:
+  f_hz: 6.0e9                    # LO-12
+  amp_vpp_diff: 1.0              # LO-10, BUD-07
+  amp_min_vpp_diff: 0.8
+  amp_max_vpp_diff: 1.2
+  waveform: "sine"               # sine | square_ish (tanh with lo_sharpness)  A
+  sharpness: 3.0                 # A: tanh(sharpness*cos) for square_ish
+  pn_dbc_hz_at_1mhz: -110.0      # LO-22
+  pn_floor_dbc_hz: -150.0        # A
+  harmonic_dbc: -20.0            # LO-15
+  iq_phase_err_deg: 1.0          # LO-22 (used only with I/Q, stretch)
+  iq_amp_mismatch_db: 0.2        # LO-22
+  current_ma: 13.0               # LO-16
+  # DCO model, identical to wifi_controller.va
+  dco_f_max_hz: 12.7e9
+  dco_f_step_hz: 5.5e6
+  dco_kvco_hz_per_v: 100.0e6
+  dco_vtune0_v: 0.55
+  dco_div: 2.0
+  tune_min_hz: 5.7e9             # LO-12
+  tune_max_hz: 6.45e9
+
+rx:
+  lna:
+    gain_db: 15.0                # LNA-13
+    gain_tol_db: 1.0
+    nf_db: 2.0                   # LNA-14
+    iip3_dbm: -4.0               # LNA-15
+    ip1db_dbm: -14.0             # LNA-15
+    f0_hz: 6.0e9
+    q_loaded: 8.0                # A: tank Q (LNA-12 flatness <= 0.5 dB in +-10 MHz)
+    s11_db: -10.0                # LNA-06
+    s12_db: -30.0                # LNA-13
+    current_ma: 8.0              # LNA-16
+  dmix:
+    conv_gain_db: 8.0            # DMIX-13
+    conv_gain_tol_db: 1.0
+    vn_nv_rthz: 4.0              # DMIX-14, input-referred, diff., SSB
+    flicker_corner_hz: 500.0e3   # DMIX-14
+    iip3_vpk: 0.7                # DMIX-15, per tone, diff., at RF input
+    iip2_dbm_at_rx_input: 35.0   # DMIX-15 / BUD-04 (referred to RX input)
+    bb_pole_hz: 50.0e6           # A: DMIX-12 says 30-100 MHz
+    lo_leak_vpk: 3.0e-3          # DMIX-21, LO leakage to RF input
+    lo_leak_phase_deg: 0.0       # A: sets DC offset from self-mixing
+    dc_offset_v: 0.0             # DMIX-09 allows +-20 mV
+    rin_ohm: 2000.0              # DMIX-06
+    cin_f: 80.0e-15
+    rout_ohm: 2000.0             # DMIX-11
+    lo_rin_ohm: 5000.0           # DMIX-21
+    lo_cin_f: 80.0e-15
+    lo_amp_sensitivity: false    # A: if true, G_c scales with tanh(A_LO/v_sw)
+    lo_v_sw_v: 0.2               # A
+    current_ma: 6.0              # DMIX-16
+  ac:
+    c_f: 20.0e-12                # VGA-03
+    r_ohm: 80.0e3                # VGA-03 -> fc = 99.5 kHz
+  vga:
+    code_mode: "agc"             # agc | manual  (wifi_controller.va vga_mode 1 / 0)
+    code: 27                     # manual code
+    gain_min_db: -2.0            # VGA-13
+    gain_step_db: 2.0
+    code_max: 28
+    gain_tol_db: 1.0
+    step_err_db: 0.3
+    agc_target_vrms: 0.1         # BUD-03, AGC target at the ADC
+    vn_max_gain_nv_rthz: 7.0     # VGA-14
+    vn_min_gain_nv_rthz: 100.0   # VGA-14; log-interpolated over gain in between
+    flicker_corner_hz: 200.0e3   # VGA-14
+    oip3_vpk: 1.6                # VGA-15, at every code
+    op1db_vpk: 0.5               # VGA-15
+    vout_clip_vpk: 1.0           # A: hard output swing limit (1.1 V supply)
+    bw_hz: 50.0e6                # VGA-12
+    rin_ohm: 50.0e3              # VGA-06
+    cin_f: 1.0e-12
+    rout_ohm: 200.0              # VGA-11
+    out_cm_v: 0.55               # VGA-09
+    offset_v: 0.0                # VGA-09 allows +-10 mV
+    current_ma: 10.0             # VGA-16 (incl. LPF)
+  lpf:
+    type: "butter"               # butter | cheby1 | bessel
+    order: 3                     # VGA-22
+    fc_hz: 12.0e6
+    ripple_db: 0.5               # cheby1 only
+  adc:
+    fs_hz: 80.0e6                # integrator converter table
+    bits: 10
+    fs_vpp_diff: 1.0
+    enob: 9.0
+    vn_nv_rthz: 89.0             # input-referred, diff.
+    r_per_side_ohm: 5000.0
+    c_per_side_f: 1.0e-12
+    cm_v: 0.55
+
+tx:
+  dac:
+    fs_hz: 160.0e6
+    bits: 10
+    fs_vpp_diff: 1.0
+    level_vrms_diff: 0.07        # BUD-06 (= 0.1 V pk CW)
+    cm_v: 0.55
+    cm_tol_v: 0.05
+    rs_diff_ohm: 200.0
+    offset_v: 0.0                # UMIX-22 test uses 5 mV
+  umix:
+    conv_gain_db: 0.0            # UMIX-13, per wanted sideband
+    conv_gain_tol_db: 1.5
+    op1db_vpk: 0.4               # UMIX-15
+    lo_ft_dbc: -30.0             # UMIX-22, relative to the nominal wanted sideband
+    rin_ohm: 10.0e3              # UMIX-06
+    cin_f: 1.0e-12
+    current_ma: 6.0              # UMIX-16
+  bpf:
+    f0_hz: 6.0e9                 # UMIX-12
+    q_loaded: 7.0                # UMIX-12 (5-10)
+    order: 2
+    loss_db: 0.0                 # A: included in UMIX gain per UMIX-13
+  drv:
+    gain_db: 14.0                # DRV-13
+    gain_tol_db: 1.5
+    op1db_vpk: 1.6               # DRV-15
+    f0_hz: 6.0e9
+    q_loaded: 6.0                # A
+    rin_ohm: 1000.0              # DRV-06
+    cin_f: 150.0e-15
+    current_ma: 25.0             # DRV-16
+  pa:
+    gain_db: 12.0                # PA-13, Vout pk (50 ohm SE) / Vin pk diff.
+    gain_tol_db: 1.5
+    op1db_dbm: 24.0              # PA-15 (target 25)
+    model: "rapp"                # rapp | cubic
+    rapp_p: 2.0                  # A
+    am_pm_deg_at_p1db: 0.0       # A: 0 = off
+    hd2_dbc_at_nominal: -40.0    # A: even-order term
+    out_f0_hz: 6.0e9
+    out_q_loaded: 5.0            # A: output network selectivity
+    s22_db: -10.0                # PA-11
+    current_ma: 175.0            # PA-16 (from VDD_PA)
