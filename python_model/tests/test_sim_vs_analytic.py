@@ -89,13 +89,43 @@ def test_tx_pout_nominal_single_sideband() -> None:
     assert t.wanted_dbm == pytest.approx(16.0, abs=0.2)
 
 
+def _stage_values(ps: ParamSet) -> dict[str, float]:
+    """Gains and intercepts of the TX stage models, read from the parameter set."""
+    tx, z0 = ps.tx, ps.system.z0_ohm
+    gc = float(units.from_db20(tx.umix.conv_gain_db))
+    gd = float(units.from_db20(tx.drv.gain_db))
+    return dict(
+        gc=gc, l_bpf=float(units.from_db20(-tx.bpf.loss_db)), gd=gd,
+        gp=float(units.from_db20(tx.pa.gain_db)),
+        iip3_umix=iip3_from_op1db(tx.umix.op1db_vpk, gc), iip3_drv=iip3_from_op1db(tx.drv.op1db_vpk, gd),
+        asat=rapp_asat(float(units.dbm_to_vpk(tx.pa.op1db_dbm, z0)), tx.pa.rapp_p), p=tx.pa.rapp_p,
+        v_nom=float(units.vrms_to_vpk(tx.dac.level_vrms_diff)), z0=z0,
+    )
+
+
+def _dsb_pout_model_dbm(ps: ParamSet, a_bb: float) -> float:
+    """Per-sideband Pout of the real (double-sideband) chain from the stage models.
+
+    UMIX: CW cubic on the baseband tone, ``A(1 − (A/A_iip3)²)·G_c`` (each sideband). DRV: two
+    equal tones, cubic describing function ``1 − 3(b/A_iip3)²``. PA: Rapp on the two-tone
+    envelope ``2c·|cos θ|``; per-tone output = ``mean(G(2c|cos θ|)·2c·cos²θ)``.
+    """
+    v = _stage_values(ps)
+    b = v["gc"] * a_bb * (1 - (a_bb / v["iip3_umix"]) ** 2) * v["l_bpf"]
+    c = v["gd"] * b * (1 - 3 * (b / v["iip3_drv"]) ** 2)
+    th = np.linspace(0.0, 2 * np.pi, 4096, endpoint=False)
+    x = 2 * c * np.cos(th)
+    out = float(np.mean(rapp(x, v["gp"], v["asat"], v["p"]) * np.cos(th)))
+    return float(units.vpk_to_dbm(out, v["z0"]))
+
+
 def test_tx_dsb_sidebands_and_lo_feedthrough() -> None:
     ps = _quiet()
     t = measure.tx_tones(run_tx(ps, TxStimulus(kind="tone"), probes={"tx_out"}))
     assert abs(t.unwanted_dbm - t.wanted_dbm) <= 0.5
     assert t.lo_ft_dbc == pytest.approx(ps.tx.umix.lo_ft_dbc, abs=1.0)
-    # two sidebands load the DRV and PA: the wanted sideband is below the CW value
-    assert 15.0 < t.wanted_dbm < 16.0
+    # two sidebands load the DRV and PA: the wanted sideband follows the two-tone stage models
+    assert t.wanted_dbm == pytest.approx(_dsb_pout_model_dbm(ps, _stage_values(ps)["v_nom"]), abs=0.1)
 
 
 def _tx_amps() -> np.ndarray:
@@ -105,24 +135,21 @@ def _tx_amps() -> np.ndarray:
 def test_tx_op1db_cubic_pa_vs_analytic() -> None:
     ps = load_default()
     ps.tx.pa.model = "cubic"
-    sw = measure.tx_compression_sweep(ps, _tx_amps())
+    sw = measure.tx_compression_sweep(ps, _tx_amps(), quadrature=True)
     assert sw.p1db_out == pytest.approx(tx_budget(ps).op1db_dbm, abs=1.0)
 
 
 def test_tx_compression_rapp_pa_matches_stage_curves() -> None:
-    """Default Rapp PA: the swept chain equals the product of the stage curves (UMIX and DRV cubic
-    describing functions, PA Rapp) within 0.1 dB, and the analytic OP1dB is conservative."""
+    """Default Rapp PA, I/Q drive: the swept chain equals the product of the stage curves (UMIX and
+    DRV cubic describing functions, PA Rapp) within 0.1 dB, and the analytic OP1dB is conservative."""
     ps = load_default()
     amps = _tx_amps()
-    sw = measure.tx_compression_sweep(ps, amps)
-    z0 = ps.system.z0_ohm
-    gc, gd, gp = 1.0, 10 ** (14 / 20), 10 ** (12 / 20)
-    iu, idr = iip3_from_op1db(0.4, gc), iip3_from_op1db(1.6, gd)
-    y1 = gc * amps * (1 - (amps / iu) ** 2)
-    y2 = gd * y1 * (1 - (y1 / idr) ** 2)
-    op1 = float(units.dbm_to_vpk(24.0, z0))
-    y3 = rapp(y2, gp, rapp_asat(op1, 2.0), 2.0)
-    model_dbm = np.asarray(units.vpk_to_dbm(y3, z0))
+    sw = measure.tx_compression_sweep(ps, amps, quadrature=True)
+    v = _stage_values(ps)
+    y1 = v["gc"] * amps * (1 - (amps / v["iip3_umix"]) ** 2) * v["l_bpf"]
+    y2 = v["gd"] * y1 * (1 - (y1 / v["iip3_drv"]) ** 2)
+    y3 = rapp(y2, v["gp"], v["asat"], v["p"])
+    model_dbm = np.asarray(units.vpk_to_dbm(y3, v["z0"]))
     assert sw.y == pytest.approx(model_dbm, abs=0.1)
     assert sw.p1db_out >= tx_budget(ps).op1db_dbm
 

@@ -102,8 +102,8 @@ def _like(x: Signal, data: np.ndarray, node: str, **kw: Any) -> Signal:
 def lo_waveform(p: LoParams, ctx: SimContext, n_rf: np.ndarray, quadrature: bool = False) -> LoWave:
     """LO ``a·w(θ)``, ``θ = 2π f_LO t + φ(t)`` (PLAN.md §8.3).
 
-    ``w = cos θ`` (sine) or ``tanh(s·cos θ)/tanh(s)`` (square-ish, as its Fourier series
-    truncated to the harmonics below ``fs_rf/2`` so that nothing aliases). ``φ`` is the Wiener phase
+    ``w = cos θ`` (sine) or ``tanh(s·cos θ)`` (square-ish, as its Fourier series truncated to
+    the harmonics below ``fs_rf/2`` so that nothing aliases, normalised to peak 1). ``φ`` is the Wiener phase
     noise of :func:`trxsim.sim.noise.phase_noise` when ``sim.phase_noise_enabled`` and the LO
     is active. ``c1`` (fundamental of ``w``) is computed numerically.
     """
@@ -123,6 +123,10 @@ def lo_waveform(p: LoParams, ctx: SimContext, n_rf: np.ndarray, quadrature: bool
         coef = {k: float(2.0 * np.mean(ref * np.cos(k * g))) for k in range(1, k_max + 1, 2)}
         if k_max < 3:
             ctx.warnings.append("square-ish LO: no harmonic below fs_rf/2, LO is a sine")
+        # the truncated series overshoots (Gibbs, 1.07 at s = 3): normalise the node waveform to
+        # peak 1, so lo_rx / lo_tx read amp_vpp_diff/2; the mixers use w/c1 and do not change
+        peak = float(np.max(np.abs(sum(c * np.cos(k * g) for k, c in coef.items()))))
+        coef = {k: c / peak for k, c in coef.items()}
     else:
         coef = {1: 1.0}
 
@@ -163,6 +167,11 @@ def lna(x: Signal, p: LnaParams, ctx: SimContext) -> Signal:
     if active(p):
         v = v + ctx.white("lna", v.size, math.sqrt(units.lna_vn2_from_nf(p.nf_db, s.temperature_k, s.z0_ohm)), x.fs)
         a3 = a3_from_iip3(g, float(units.dbm_to_vpk(p.iip3_dbm, s.z0_ohm)))
+        ip1_model = p.iip3_dbm - units.IP3_TO_P1DB_DB
+        if abs(ip1_model - p.ip1db_dbm) > 1.0:
+            ctx.warnings.append(
+                f"LNA: the cubic from IIP3 {p.iip3_dbm:g} dBm has IP1dB {ip1_model:.2f} dBm, "
+                f"more than 1 dB from ip1db_dbm = {p.ip1db_dbm:g} dBm (the model uses IIP3)")
     y = clamped_cubic(v, g, a3)
     y = signal.sosfilt(dsp.rf_bandpass_sos(p.f0_hz, p.q_loaded, 2, x.fs), y)
     return _like(x, y, "lna_out")
@@ -176,6 +185,12 @@ def dmix(x: Signal, p: DmixParams, ctx: SimContext, g_lna: float) -> Signal:
     1-pole LPF at ``bb_pole_hz`` → decimate to ``fs_bb`` (2 stages) → remove the record pad →
     ``+ dc_offset_v`` → output noise of density ``vn·G_c`` (+ 1/f).
     ``lo_amp_sensitivity``: ``G_c·tanh(A_LO/v_sw)``.
+
+    Second-order products at BB for two tones of amplitude ``A`` each (at the mixer RF input),
+    LO ``cos θ``, leak ``L·cos(θ + φ)``, ``φ = lo_leak_phase_deg``:
+    ``IM2(Δ2−Δ1) = G_c·A²·(1/A_iip2 − 4·L·cos φ/A_iip3²)``. The second term is the cubic acting
+    on the leak (``3·a3·L·cos(θ+φ)·x²`` down-converted). Effective mixer-input IIP2 =
+    ``1/|1/A_iip2 − 4·L·cos φ/A_iip3²|``; divide by ``G_lna`` for the RX input.
     """
     lo = ctx.lo
     assert lo is not None

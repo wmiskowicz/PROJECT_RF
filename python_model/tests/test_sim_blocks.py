@@ -266,17 +266,26 @@ def test_dmix_conversion_gain_iip3_iip2() -> None:
     assert float(units.vpk_to_dbm(a_iip2_pin)) == pytest.approx(35.0, abs=0.1)
 
 
-def test_dmix_lo_leak_lowers_effective_iip2() -> None:
-    """LO leak L through the cubic gives 3·a3·L·x² → a second-order product at Δ2−Δ1 of the same
-    order as the IIP2 term: with the defaults the effective IIP2 falls below 35 dBm."""
+@pytest.mark.parametrize("phase_deg", [0.0, 180.0])
+def test_dmix_lo_leak_lowers_effective_iip2(phase_deg: float) -> None:
+    """The LO leak ``L·cos(θ + φ)`` through the cubic gives ``3·a3·L·cos(θ+φ)·x²``; down-converted by
+    ``2·G_c·cos θ`` it adds ``−4·L·G_c·cos φ·A²/A_iip3²`` to the IM2 ``G_c·A²/A_iip2`` at Δ2−Δ1.
+    Effective mixer-input IIP2 = ``1/|1/A_iip2 − 4·L·cos φ/A_iip3²|`` (≈31.8 / 24.2 dBm at the RX input)."""
     ps = _ps(ideal=("lna", "vga", "adc"))
+    ps.rx.dmix.lo_leak_phase_deg = phase_deg
+    d, lna = ps.rx.dmix, ps.rx.lna
+    g_lna = float(units.from_db20(lna.gain_db))
+    a_iip2 = float(units.dbm_to_vpk(d.iip2_dbm_at_rx_input, ps.system.z0_ohm)) * g_lna
+    k = 1.0 / a_iip2 - 4.0 * d.lo_leak_vpk * math.cos(math.radians(phase_deg)) / d.iip3_vpk**2
+    expected = float(units.vpk_to_dbm(1.0 / abs(k) / g_lna, ps.system.z0_ohm))
     sim = run_rx(ps, RxStimulus(kind="two_tone", pin_dbm=-40.0, offset_hz=3e6, offset2_hz=4e6, vga_code=0),
                  probes={"lna_out", "dmix_out"})
     a_rf = abs(measure.tone_amp(sim.signals["lna_out"], sim.meta["f_lo_hz"] + 3e6, T))
     s = sim.signals["dmix_out"]
     iip2 = float(units.vpk_to_dbm(a_rf * abs(measure.tone_amp(s, 3e6, T)) / abs(measure.tone_amp(s, 1e6, T))
-                                  / 10 ** (15 / 20)))
-    assert 30.0 < iip2 < 34.0
+                                  / g_lna, ps.system.z0_ohm))
+    assert iip2 == pytest.approx(expected, abs=0.2)
+    assert expected == pytest.approx(31.8 if phase_deg == 0.0 else 24.2, abs=0.1)
 
 
 def test_dmix_lo_leak_self_mixing_dc() -> None:
@@ -398,9 +407,15 @@ def test_bpf_gain_and_harmonic_attenuation() -> None:
     sim = _tx(ps, amp=0.1, quadrature=True, probes={"umix_out", "drv_in"})
     g = measure.tone_dbv(sim.signals["drv_in"], 6.001e9, T) - measure.tone_dbv(sim.signals["umix_out"], 6.001e9, T)
     assert g == pytest.approx(0.0, abs=0.01)
-    sos = dsp.rf_bandpass_sos(6e9, 7.0, 2, 48e9)
-    att12 = -20 * math.log10(abs(dsp.sos_response(sos, 12e9, 48e9)[0]))
-    assert att12 >= 20.5 - 0.01                       # digital ≥ analog (warping makes it steeper)
+    # Known limit: bilinear warping at fs_rf/f0 = 8 over-attenuates the harmonics. Measured
+    # per section (Q = 5…8): +1.56 dB at 12 GHz and +5.6 dB at 18 GHz against the analog RLC.
+    q = ps.tx.bpf.q_loaded
+    sos = dsp.rf_bandpass_sos(ps.tx.bpf.f0_hz, q, 2, 48e9)
+    f = np.array([12e9, 18e9])
+    digital = 20 * np.log10(np.abs(dsp.sos_response(sos, f, 48e9)))
+    analog = filters.rlc_bandpass_mag_db(ps.tx.bpf.f0_hz, q, 2, f)
+    over = analog - digital
+    assert over == pytest.approx([1.56, 5.60], abs=0.15)
 
 
 def test_drv_gain_op1db() -> None:
@@ -500,9 +515,23 @@ def test_square_ish_lo_keeps_conversion_gain() -> None:
     ps = _ps(ideal=("lna", "vga", "adc"))
     ps.rx.dmix.ideal = True
     ps.lo.waveform = "square_ish"
-    sim = run_rx(ps, RxStimulus(kind="tone", pin_dbm=-60.0, offset_hz=1e6, vga_code=0), probes={"lna_out", "dmix_out"})
+    sim = run_rx(ps, RxStimulus(kind="tone", pin_dbm=-60.0, offset_hz=1e6, vga_code=0),
+                 probes={"lna_out", "dmix_out", "lo_rx"})
     g = measure.gain_db(sim, "lna_out", "dmix_out", 6.001e9, 1e6)
     assert g == pytest.approx(8.0, abs=0.02)
+    # node peak = amp_vpp/2: rebuild the continuous waveform from its measured harmonics (1st, 3rd)
+    lo = sim.signals["lo_rx"]
+    h = {k: measure.tone_amp(lo, k * 6e9, T) for k in (1, 3)}
+    th = np.linspace(0, 2 * np.pi, 20001)
+    w = sum((c * np.exp(1j * k * th)).real for k, c in h.items())
+    assert np.max(np.abs(w)) == pytest.approx(0.5, rel=1e-3)
+
+
+def test_lna_ip1db_mismatch_warns() -> None:
+    ps = _ps()
+    assert not any("LNA" in w for w in run_rx(ps, RxStimulus(), probes={"lna_out"}).meta["warnings"])
+    ps.rx.lna.ip1db_dbm = -20.0
+    assert any("LNA" in w and "IP1dB" in w for w in run_rx(ps, RxStimulus(), probes={"lna_out"}).meta["warnings"])
 
 
 def test_modulated_stimuli_levels() -> None:

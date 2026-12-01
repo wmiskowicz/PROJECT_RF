@@ -16,6 +16,7 @@ import math
 import numpy as np
 from scipy import signal
 
+from trxsim import units
 from trxsim.sim import dsp
 
 #: Fixed stream index of every random source (do not reorder: results depend on it).
@@ -68,8 +69,8 @@ def phase_noise(
     ``L(f) = c/(4π²f²)`` (1/f² slope through the spec point). The floor ``L_floor`` is a
     white phase of variance ``10^(L_floor/10)·fs`` (one-sided ``S_φ = 2·L``).
     """
-    c = 4.0 * math.pi**2 * f_offset_hz**2 * 10.0 ** (l_dbc_hz / 10.0)
+    c = 4.0 * math.pi**2 * f_offset_hz**2 * float(units.from_db10(l_dbc_hz))
     phi = np.cumsum(rng_walk.standard_normal(n) * math.sqrt(c / fs_hz))
     if floor_dbc_hz is not None:
-        phi = phi + rng_floor.standard_normal(n) * math.sqrt(10.0 ** (floor_dbc_hz / 10.0) * fs_hz)
+        phi = phi + rng_floor.standard_normal(n) * math.sqrt(float(units.from_db10(floor_dbc_hz)) * fs_hz)
     return phi

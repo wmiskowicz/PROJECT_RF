@@ -95,9 +95,9 @@ def spectrum(sig: Signal, t_meas_s: float, window_kind: Literal["rect", "bh4"] =
     f = np.fft.rfftfreq(n, 1.0 / sig.fs)
     floor = 1e-300
     if unit == "dBV":
-        v = 20.0 * np.log10(np.maximum(a, floor))
+        v = np.asarray(units.db20(np.maximum(a, floor)))
     elif unit == "dBm50":
-        v = 10.0 * np.log10(np.maximum(a * a / (2.0 * units.Z0_OHM) / 1e-3, floor))
+        v = np.asarray(units.vpk_to_dbm(np.maximum(a, floor), units.Z0_OHM))
     else:
         v = a
     return Spectrum(f_hz=f, value=v, rbw_hz=ENBW[window_kind] * sig.fs / n, unit=unit)
@@ -271,6 +271,7 @@ def nf_sim(ps: ParamSet, code: int | None = None, seeds: Iterable[int] = (1, 2, 
     """
     p = ps.model_copy(deep=True)
     p.sim.noise_enabled = True
+    p.sim.flicker_enabled = False          # white noise only (the analytic NF has no 1/f)
     if t_meas_s is not None:
         p.sim.t_meas_s = t_meas_s
     c = p.rx.vga.code_max if code is None else int(code)
@@ -316,13 +317,13 @@ def tx_tones(sim: SimResult, node: str = "tx_out") -> TxTones:
 
 
 def tx_compression_sweep(ps: ParamSet, amps_vpk: Iterable[float], f_bb_hz: float = 1.0e6,
-                         quadrature: bool = True) -> Sweep:
+                         quadrature: bool = False) -> Sweep:
     """TX compression sweep (noise off): DAC tone amplitude → wanted sideband at ``tx_out``.
 
-    ``x`` = DAC amplitude in dBV pk, ``y`` = wanted sideband in dBm. ``quadrature=True`` (default)
-    uses the ideal I/Q drive of :func:`~trxsim.sim.engine.simulate_tx`, so the RF stages see
-    one CW tone, as the analytic OP1dB cascade assumes. With one real mixer (``False``)
-    both sidebands load the DRV and PA.
+    ``x`` = DAC amplitude in dBV pk, ``y`` = wanted sideband in dBm. The default is the real
+    chain of PLAN.md §2 (one real mixer: both sidebands load the DRV and PA).
+    ``quadrature=True`` uses the ideal I/Q drive of :func:`~trxsim.sim.engine.simulate_tx`,
+    so the RF stages see one CW tone, as the analytic OP1dB cascade assumes.
     """
     q = _quiet(ps)
     xs, ys = [], []
@@ -379,7 +380,7 @@ def evm(received: np.ndarray, reference: np.ndarray, guard: int = 64) -> Evm:
     rr, qq = r[sl], refd[sl]
     g = complex(np.vdot(qq, rr) / np.vdot(qq, qq))
     e = math.sqrt(float(np.sum(np.abs(rr - g * qq) ** 2) / np.sum(np.abs(g * qq) ** 2)))
-    return Evm(evm_pct=100.0 * e, evm_db=20.0 * math.log10(max(e, 1e-300)), gain=g, delay_samples=d)
+    return Evm(evm_pct=100.0 * e, evm_db=float(units.db20(max(e, 1e-300))), gain=g, delay_samples=d)
 
 
 def tx_downconvert(sim: SimResult, node: str = "tx_out") -> np.ndarray:
