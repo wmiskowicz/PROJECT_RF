@@ -1,8 +1,9 @@
-"""Command-line interface: ``trxsim budget`` (Phase 2); ``trxsim sim`` is added in Phase 3.
+"""Command-line interface: ``trxsim budget`` (Phase 2) and ``trxsim sim`` (Phase 3).
 
 ::
 
     trxsim budget [--params file.yaml] [--pin -82] [--code N] [--json out.json] [--reqs file.yaml]
+    trxsim sim --mode rx --stim tone --pin -60 --offset 1e6 --probe adc_in --probe lna_out --out out/run1
 """
 
 from __future__ import annotations
@@ -13,6 +14,8 @@ import math
 import sys
 from pathlib import Path
 from typing import Any, Sequence
+
+import numpy as np
 
 from trxsim import __version__
 from trxsim.analysis.budget import compute_budget
@@ -140,6 +143,78 @@ def cmd_budget(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_sim(args: argparse.Namespace) -> int:
+    """``trxsim sim``: one behavioural run; writes ``waveforms.npz``, one spectrum PNG per probe and ``meta.json``."""
+    from trxsim.sim import measure
+    from trxsim.sim.engine import run_rx, run_tx
+    from trxsim.sim.signal import RxStimulus, TxStimulus
+
+    ps = io.load(args.params) if args.params else io.load_default()
+    if args.no_noise:
+        ps.sim.noise_enabled = False
+    if args.seed is not None:
+        ps.sim.seed = args.seed
+    probes = set(args.probe) if args.probe else None
+    if args.mode == "rx":
+        kw: dict[str, Any] = dict(kind=args.stim, modulation=args.modulation, vga_code=args.code)
+        for k, v in (("pin_dbm", args.pin), ("offset_hz", args.offset), ("offset2_hz", args.offset2),
+                     ("blocker_dbm", args.blocker_dbm), ("blocker_offset_hz", args.blocker_offset)):
+            if v is not None:
+                kw[k] = v
+        sim = run_rx(ps, RxStimulus(**kw), probes)
+    else:
+        kw = dict(kind=args.stim, modulation=args.modulation, amp_vpk=args.amp, level_vrms=args.level_vrms)
+        for k, v in (("f_bb_hz", args.f_bb), ("f2_bb_hz", args.f2_bb)):
+            if v is not None:
+                kw[k] = v
+        sim = run_tx(ps, TxStimulus(**kw), probes)
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    arrays = {}
+    for name, sig in sim.signals.items():
+        arrays[name] = sig.data
+        arrays[name + "_fs"] = np.array(sig.fs)
+    np.savez_compressed(out / "waveforms.npz", **arrays)
+    levels = measure.summary(sim)
+    meta = {k: v for k, v in sim.meta.items() if k not in ("ref_bb", "ref")}
+    meta.update(version=__version__, params=str(args.params or "default"), levels=levels,
+                signals={n: {"fs": s.fs, "t0": s.t0, "domain": s.domain, "unit": s.unit, "n": int(s.data.size)}
+                         for n, s in sim.signals.items()})
+    (out / "meta.json").write_text(json.dumps(_finite(meta), indent=2, default=_json_default, allow_nan=False),
+                                   encoding="utf-8")
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    t_meas = float(sim.meta["t_meas_s"])
+    for name in sim.signals:
+        sig = measure.volts(sim, name)
+        unit = "dBm50" if name in ("rx_in", "tx_out") else "dBV"
+        sp = measure.spectrum(sig, t_meas, "bh4", unit)  # type: ignore[arg-type]
+        fig, ax = plt.subplots(figsize=(8, 4))
+        ax.plot(sp.f_hz / 1e6, sp.value, lw=0.7)
+        ax.set_xlabel("f [MHz]")
+        ax.set_ylabel("dBm (50 Ω)" if unit == "dBm50" else "dBV pk")
+        ax.set_title(f"{name}  (RBW {sp.rbw_hz / 1e3:.0f} kHz, last {t_meas * 1e6:g} µs)")
+        ax.set_ylim(max(float(np.max(sp.value)) - 140.0, float(np.min(sp.value))), float(np.max(sp.value)) + 5.0)
+        ax.grid(True, alpha=0.3)
+        fig.tight_layout()
+        fig.savefig(out / f"spectrum_{name}.png", dpi=110)
+        plt.close(fig)
+
+    print(f"trxsim sim: mode {sim.meta['mode']}, stimulus {sim.meta['kind']}, run time {sim.meta['run_time_s']:.3f} s")
+    print(f"snapped: " + ", ".join(f"{k} = {v:.6g} Hz" for k, v in sim.meta["snapped"].items()))
+    if sim.meta.get("vga_code") is not None:
+        print(f"VGA code: {sim.meta['vga_code']}")
+    keys = list(dict.fromkeys(k for row in levels.values() for k in row))
+    rows = [[n] + [f"{row[k]:.4g}" if k in row else "-" for k in keys] for n, row in levels.items()]
+    print(_table(["Node"] + keys, rows, "Levels (last t_meas)"))
+    for w in sim.meta["warnings"]:
+        print(f"WARNING: {w}")
+    print(f"Results written to {out}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Argument parser with the sub-commands."""
     ap = argparse.ArgumentParser(prog="trxsim", description="6 GHz Wi-Fi TRX system model")
@@ -152,6 +227,28 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--json", help="also write the results to this JSON file")
     b.add_argument("--reqs", help="requirement YAML (default: bundled req_v0_4.yaml)")
     b.set_defaults(func=cmd_budget)
+
+    m = sub.add_parser("sim", help="behavioural time-domain simulation (one run)")
+    m.add_argument("--params", help="parameter YAML (default: bundled LaTeX v0.4 preset)")
+    m.add_argument("--mode", choices=["rx", "tx"], default="rx")
+    m.add_argument("--stim", default="tone",
+                   choices=["tone", "two_tone", "tone_plus_blocker", "modulated", "noise_only"])
+    m.add_argument("--modulation", default="qam16", choices=["qpsk", "qam16", "qam64", "ofdm"])
+    m.add_argument("--pin", type=float, help="RX input power per tone [dBm]")
+    m.add_argument("--offset", type=float, help="RX tone offset from the LO [Hz]")
+    m.add_argument("--offset2", type=float, help="RX second tone offset [Hz]")
+    m.add_argument("--blocker-dbm", type=float, dest="blocker_dbm")
+    m.add_argument("--blocker-offset", type=float, dest="blocker_offset")
+    m.add_argument("--code", type=int, help="force the VGA code")
+    m.add_argument("--amp", type=float, help="TX tone amplitude at the DAC [V pk] (default nominal)")
+    m.add_argument("--level-vrms", type=float, dest="level_vrms", help="TX modulated level [V rms]")
+    m.add_argument("--f-bb", type=float, dest="f_bb", help="TX baseband frequency [Hz]")
+    m.add_argument("--f2-bb", type=float, dest="f2_bb", help="TX second baseband tone [Hz]")
+    m.add_argument("--seed", type=int)
+    m.add_argument("--no-noise", action="store_true", dest="no_noise")
+    m.add_argument("--probe", action="append", help="node or I1..I10 (repeatable; default all)")
+    m.add_argument("--out", default="out/run1", help="output folder")
+    m.set_defaults(func=cmd_sim)
     return ap
 
 
@@ -163,7 +260,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return int(args.func(args))
-    except (io.ParamsError, ValueError, FileNotFoundError) as err:
+    except (io.ParamsError, ValueError, KeyError, FileNotFoundError) as err:
         print(f"trxsim: error: {err}", file=sys.stderr)
         return 2
 

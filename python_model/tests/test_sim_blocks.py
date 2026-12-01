@@ -540,3 +540,18 @@ def test_tx_evm_ideal_chain_iq() -> None:
     sim = simulate_tx(ps, TxStimulus(kind="modulated", modulation="qpsk", f_bb_hz=0.0), probes={"tx_out"},
                       quadrature=True)
     assert measure.tx_evm(sim).evm_pct < 2.0
+
+
+def test_cli_sim_writes_outputs(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    import json
+
+    from trxsim import cli
+    out = tmp_path / "run1"
+    rc = cli.main(["sim", "--mode", "rx", "--stim", "tone", "--pin", "-60", "--offset", "1e6",
+                   "--probe", "adc_in", "--probe", "lna_out", "--out", str(out)])
+    assert rc == 0
+    assert (out / "spectrum_adc_in.png").exists() and (out / "spectrum_lna_out.png").exists()
+    meta = json.loads((out / "meta.json").read_text(encoding="utf-8"))
+    assert meta["vga_code"] == 16 and meta["levels"]["adc_in"]["offset_hz_dbv"] == pytest.approx(-17.1, abs=0.1)
+    data = np.load(out / "waveforms.npz")
+    assert data["adc_in"].size == 2880 and float(data["adc_in_fs"]) == 240e6

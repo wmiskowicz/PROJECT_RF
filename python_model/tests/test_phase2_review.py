@@ -15,7 +15,7 @@ from trxsim.analysis.tx_cascade import tx_budget
 from trxsim.params import paths
 from trxsim.params.io import load_default
 from trxsim.sim import engine
-from trxsim.sim.signal import INTERFACE_ALIASES, NODES, RxStimulus, TxStimulus, resolve_node
+from trxsim.sim.signal import INTERFACE_ALIASES, NODES, RxStimulus, SimResult, TxStimulus, resolve_node
 
 
 @pytest.fixture(scope="module")
@@ -98,7 +98,7 @@ def test_frozen_sim_interface(ps) -> None:  # noqa: ANN001
     with pytest.raises(ValueError):
         RxStimulus(kind="tone", nope=1)
     assert TxStimulus().kind == "tone"
-    with pytest.raises(NotImplementedError):
-        engine.run_rx(ps, RxStimulus(), probes={"adc_in"}, progress=lambda b, f: True)
-    with pytest.raises(NotImplementedError):
-        engine.run_tx(ps, TxStimulus())
+    # Phase 3: the stubs are implemented; the frozen signatures return a SimResult
+    rx = engine.run_rx(ps, RxStimulus(), probes={"adc_in"}, progress=lambda b, f: True)
+    assert isinstance(rx, SimResult) and set(rx.signals) == {"adc_in"}
+    assert isinstance(engine.run_tx(ps, TxStimulus(), probes={"tx_out"}), SimResult)
