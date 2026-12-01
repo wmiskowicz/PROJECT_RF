@@ -38,8 +38,7 @@ def _pytest(args: list[str]) -> int:
 
 def main(argv: list[str]) -> int:
     _use_venv()
-    sys.path.insert(0, str(ROOT / "src"))
-    os.chdir(ROOT)
+    sys.path.insert(0, str(ROOT / "src"))   # relative --params/--out paths stay relative to the caller
 
     cmd, rest = (argv[0], argv[1:]) if argv else ("gui", [])
     if cmd in ("-h", "--help", "help"):

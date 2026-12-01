@@ -69,10 +69,14 @@ def test_sim_sweep_gain_matches_analytic(ps) -> None:  # noqa: ANN001
 
 # --- F12 interface check ------------------------------------------------------------------
 
-def test_interfaces_default_has_no_warnings(ps) -> None:  # noqa: ANN001
+def test_interfaces_default_only_i10_op1db_warns(ps) -> None:  # noqa: ANN001
     rows = check_interfaces(ps)
     assert [r.iface for r in rows] == [c.iface for c in CONTRACTS] == [f"I{i}" for i in range(1, 11)]
-    assert all(r.status != "warn" for r in rows), [(r.iface, [c.message for c in r.checks]) for r in rows]
+    warns = [(r.iface, c.kind) for r in rows for c in r.checks if c.status == "warn"]
+    assert warns == [("I10", "op1db")]          # chain OP1dB 20.96 dBm < +24 dBm (= BUD-05a)
+    i2 = rows[1]
+    assert i2.min_vpk == pytest.approx(25.12e-6 * 10 ** (15 / 20), rel=1e-3)   # -82 dBm through the LNA
+    assert i2.max_vpk == pytest.approx(10e-3 * 10 ** (15 / 20), rel=1e-3)      # -30 dBm
     st = {r.iface: r.status for r in rows}
     assert st["I7"] == "open" and st["I9"] == "open"        # UMIX LO input and PA input not in the set
 
@@ -82,7 +86,11 @@ def test_interfaces_default_has_no_warnings(ps) -> None:  # noqa: ANN001
     ("rx.dmix.cin_f", 200e-15, "I2", "load_c"),
     ("rx.vga.out_cm_v", 0.62, "I5", "cm"),
     ("tx.dac.cm_v", 0.7, "I6", "cm"),
-    ("lo.amp_vpp_diff", 1.5, "I3", "swing_range"),
+    ("lo.amp_vpp_diff", 1.5, "I3", "range_high"),
+    ("lo.amp_vpp_diff", 1.4, "I7", "range_high"),
+    ("rx.lna.gain_db", 8.0, "I2", "range_low"),
+    ("rx.lna.gain_db", 8.0, "I4", "range_low"),
+    ("tx.pa.op1db_dbm", 20.0, "I10", "op1db"),
     ("rx.lna.s11_db", -6.0, "I1", "match"),
     ("tx.pa.s22_db", -5.0, "I10", "match"),
 ])
@@ -96,7 +104,7 @@ def test_rail_headroom_warns(ps) -> None:  # noqa: ANN001
     # A 1.2 V pk swing at the DAC on a 0.55 V CM leaves 0.55 − 0.6 < 0.2 V.
     p = paths.set_value(ps, "tx.dac.level_vrms_diff", 1.2 / math.sqrt(2))
     rows = {r.iface: r for r in check_interfaces(p)}
-    assert any(c.kind == "swing_rail" and c.status == "warn" for c in rows["I6"].checks)
+    assert any(c.kind == "rail" and c.status == "warn" for c in rows["I6"].checks)
 
 
 # --- F11 export -------------------------------------------------------------------------
@@ -173,14 +181,14 @@ def test_html_report_with_sim_spectra(ps) -> None:  # noqa: ANN001
 def test_import_measured_csv(ps) -> None:  # noqa: ANN001
     text = ("path;value;unit\n# comment\nrx.lna.gain_db;14,2;dB\nrx.dmix.measured.iip3_vpk;0,65;V pk\n"
             "tx.pa.gain_db;11;dBm\nrx.nope.x;1\nrx.vga.oip3_vpk;abc\n")
-    new, msgs = io.import_measured_csv(ps, text)
+    new, msgs = io.import_measured_csv(ps, text=text)
     assert new.rx.lna.measured == {"gain_db": 14.2} and new.rx.lna.source == "measured"
     assert new.rx.dmix.measured == {"iip3_vpk": 0.65} and new.rx.dmix.source == "measured"
     assert new.tx.pa.measured == {} and new.tx.pa.source == "budget"     # unit mismatch: skipped
     assert ps.rx.lna.measured == {}                                        # input unchanged
     assert len(msgs) == 4 and "2 block(s)" in msgs[0]
     assert rx_linearity(new, 0).iip3_dbm != rx_linearity(ps, 0).iip3_dbm
-    kept, _ = io.import_measured_csv(ps, "rx.lna.gain_db,14.2\n", set_source=False)
+    kept, _ = io.import_measured_csv(ps, text="rx.lna.gain_db,14.2\n", set_source=False)
     assert kept.rx.lna.source == "budget" and kept.rx.lna.measured == {"gain_db": 14.2}
 
 
@@ -209,3 +217,82 @@ def test_cli_phase5_commands(tmp_path, capsys) -> None:  # noqa: ANN001
     assert r"\req[" in (tmp_path / "x.tex").read_text(encoding="utf-8")
     assert main(["sweep", "--x", "pin_dbm", "--start", "-80", "--stop", "-60", "--points", "2"]) == 2   # no --y
     capsys.readouterr()
+
+
+# --- review fixes ------------------------------------------------------------------------
+
+def test_full_export_wraps_req_rows(ps) -> None:  # noqa: ANN001
+    text = lx.full_export(ps)
+    i, j = text.index(r"\begin{requirements}"), text.index(r"\end{requirements}")
+    assert i < text.index(r"\req[") < j
+    assert text.count(r"\begin{tabularx}") == text.count(r"\end{tabularx}") == 5
+
+
+def test_num_si_prefix_and_level_plan_dedup(ps) -> None:  # noqa: ANN001
+    assert lx.num(12e6, "Hz") == r"12\,MHz" and lx.num(80e-15, "F") == r"80\,fF"
+    assert lx.num(2000.0, "Ω") == r"2\,k$\Omega$"
+    lp = lx.level_plan_table(compute_budget(ps).rx.level_plan)
+    header = [ln for ln in lp.splitlines() if "Node" in ln][0]
+    assert header.count("code 27") == 1                              # the repeated user-Pin column is dropped
+
+
+def test_design_column_uses_measured_entries_without_source_switch(ps) -> None:  # noqa: ANN001
+    meas = paths.set_value(ps, "rx.lna.measured.gain_db", 14.0)      # source stays "budget"
+    row = [ln for ln in lx.budget_results_table(ps, meas, ids=["BUD-03b"]).splitlines() if "BUD-03b" in ln][0]
+    assert r"& 77\,dB & 76\,dB &" in row
+    assert lx.all_measured(meas).rx.lna.source == "measured" and lx.all_measured(meas).rx.dmix.source == "budget"
+
+
+def test_import_rejects_nonfinite_and_missing_file(ps, tmp_path) -> None:  # noqa: ANN001
+    new, msgs = io.import_measured_csv(ps, text="rx.lna.nf_db,nan\nrx.lna.gain_db,inf\nrx.lna.s11_db,-12\n")
+    assert new.rx.lna.measured == {"s11_db": -12.0}
+    assert sum("not finite" in m for m in msgs) == 2
+    with pytest.raises(FileNotFoundError):
+        io.import_measured_csv(ps, tmp_path / "missing.csv")
+    tsv, _ = io.import_measured_csv(ps, text="path\tvalue\nrx.lna.gain_db\t14,5\n")
+    assert tsv.rx.lna.measured == {"gain_db": 14.5}
+
+
+def test_monte_carlo_cancel_normalises_by_runs_done(ps) -> None:  # noqa: ANN001
+    from trxsim.analysis import montecarlo
+    calls = {"n": 0}
+
+    def cancel() -> bool:
+        calls["n"] += 1
+        return calls["n"] >= 7
+
+    r = montecarlo.run(ps, n=100, cancel=cancel)
+    assert r.n == 7 and all(s.size == 7 for s in r.samples.values())
+    assert all(0.0 <= y <= 1.0 for y in r.yield_by_req.values())
+    assert r.yield_by_req["SYS-06"] == 1.0
+
+
+def test_tornado_progress_and_cancel(ps) -> None:  # noqa: ANN001
+    from trxsim.analysis.sensitivity import tornado
+    seen: list[tuple[int, int]] = []
+    rows = tornado(ps, ["rx.iip3_dbm_mingain"], params=["rx.lna.gain_db", "rx.dmix.iip3_vpk"],
+                   progress=lambda d, t: seen.append((d, t)))
+    assert seen[-1] == (2, 2) and len(rows) == 2
+    assert tornado(ps, ["rx.iip3_dbm_mingain"], cancel=lambda: True) == []
+
+
+def test_sim_sweep_defaults_and_notes(ps) -> None:  # noqa: ANN001
+    import inspect
+
+    from trxsim.analysis.tone_plan import DEFAULT_PAIR_HZ, rx_tone_plan
+    from trxsim.sim.sweep import notes_for, sim_sweep
+    sig = inspect.signature(sim_sweep).parameters
+    assert (sig["offset_hz"].default, sig["offset2_hz"].default) == DEFAULT_PAIR_HZ
+    assert rx_tone_plan(ps, *DEFAULT_PAIR_HZ).ok
+    n = notes_for(ps, "pin_dbm", ["tx_evm_pct", "tx_pout_dbm", "rx_nf_db"], quadrature=False)
+    assert any("100 %" in s for s in n) and any("0.44 dB" in s for s in n)
+    assert any("ssb_folded" in s for s in n) and any("do not depend" in s for s in n)
+    assert notes_for(ps, "tx.dac.level_vrms_diff", ["tx_evm_pct"], quadrature=True) == []
+
+
+def test_sim_sweep_im3_at_default_pair(ps) -> None:  # noqa: ANN001
+    from trxsim.sim.sweep import sim_sweep
+    r = sim_sweep(ps, "pin_dbm", [-40.0], ["rx_im3_dbc"], code=0)
+    # analytic: IM3 dBc = 2·(Pin − IIP3) at code 0 (IIP3 −11.42 dBm) → about −57 dBc
+    expect = 2 * (-40.0 - compute_budget(ps).rx.iip3_dbm_mingain)
+    assert r.y["rx_im3_dbc"][0] == pytest.approx(expect, abs=1.5)

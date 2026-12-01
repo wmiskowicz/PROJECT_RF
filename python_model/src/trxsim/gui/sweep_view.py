@@ -25,6 +25,15 @@ DEFAULT_Y = ("rx.iip3_dbm_mingain", "rx.nf_selected_db_maxgain")
 COLOURS = ("#1f77b4", "#d62728", "#2ca02c", "#ff7f0e", "#9467bd", "#8c564b", "#e377c2", "#17becf")
 
 
+def _row(*widgets: QWidget) -> QWidget:
+    w = QWidget()
+    h = QHBoxLayout(w)
+    h.setContentsMargins(0, 0, 0, 0)
+    for x in widgets:
+        h.addWidget(x)
+    return w
+
+
 class SweepView(QWidget):
     """The Sweeps tab. ``ps_provider() -> (ParamSet, pin_dbm)`` gives the current set."""
 
@@ -49,6 +58,20 @@ class SweepView(QWidget):
         self.points.setValue(21)
         self.log_scale = QCheckBox("log")
         self.simulated = QCheckBox("Simulated (behavioural, slower)")
+        from trxsim.analysis.tone_plan import DEFAULT_PAIR_HZ
+        self.quadrature = QCheckBox("ideal I/Q TX (quadrature)")
+        self.quadrature.setToolTip("TX measurements with an ideal I/Q up-mixer (one sideband). "
+                                   "With the real mixer of PLAN §2, EVM ≈ 100 % by construction.")
+        self.d1 = EngSpinBox("Hz", minimum=0.0)
+        self.d2 = EngSpinBox("Hz", minimum=0.0)
+        self.d1.setValue(DEFAULT_PAIR_HZ[0])
+        self.d2.setValue(DEFAULT_PAIR_HZ[1])
+        self.sim_opts = QWidget()
+        so = QFormLayout(self.sim_opts)
+        so.setContentsMargins(0, 0, 0, 0)
+        so.addRow(self.quadrature)
+        so.addRow("RX Δ1 / Δ2", _row(self.d1, self.d2))
+        self.sim_opts.setVisible(False)
         self.y_filter = QLineEdit()
         self.y_filter.setPlaceholderText("filter metrics…")
         self.y_list = QListWidget()
@@ -72,6 +95,7 @@ class SweepView(QWidget):
         left = QVBoxLayout()
         left.addLayout(form)
         left.addWidget(self.simulated)
+        left.addWidget(self.sim_opts)
         left.addWidget(QLabel("Y (check one or more)"))
         left.addWidget(self.y_filter)
         left.addWidget(self.y_list, 1)
@@ -92,6 +116,7 @@ class SweepView(QWidget):
 
         self.x_combo.currentTextChanged.connect(self._x_changed)
         self.simulated.toggled.connect(self._fill_y)
+        self.simulated.toggled.connect(self.sim_opts.setVisible)
         self.y_filter.textChanged.connect(self._filter_y)
         self.run_btn.clicked.connect(self.run)
         self.cancel_btn.clicked.connect(self.cancel)
@@ -173,11 +198,13 @@ class SweepView(QWidget):
             self.status.setText(f"invalid sweep: {err}")
             return None
         sim = self.simulated.isChecked()
+        quad, d1, d2 = self.quadrature.isChecked(), self.d1.value(), self.d2.value()
 
         def task(progress, cancel):  # noqa: ANN001, ANN202
             if sim:
                 from trxsim.sim.sweep import sim_sweep
-                return sim_sweep(ps, x, vals, ys, pin_dbm=pin, progress=progress, cancel=cancel)
+                return sim_sweep(ps, x, vals, ys, pin_dbm=pin, offset_hz=d1, offset2_hz=d2,
+                                 quadrature=quad, progress=progress, cancel=cancel)
             return asw.analytic_sweep(ps, x, vals, ys, pin_dbm=pin, progress=progress, cancel=cancel)
 
         w = TaskWorker(task, self)
@@ -204,7 +231,10 @@ class SweepView(QWidget):
         msg = f"{res.x.size} points"
         if res.errors:
             msg += f"; {len(res.errors)} warning(s): {res.errors[0]}"
+        for n in res.notes:
+            msg += f"\nNote: {n}"
         self.status.setText(msg)
+        self.status.setStyleSheet("color: #8a6d00" if res.notes else "")
         self.sweepFinished.emit(res)
 
     def plot_result(self, res: SweepResult) -> None:

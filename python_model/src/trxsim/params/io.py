@@ -189,7 +189,8 @@ def diff(a: ParamSet, b: ParamSet) -> list[tuple[str, Any, Any]]:
 
 # --- CSV import of measured values (Phase 5) ----------------------------------------------
 
-def import_measured_csv(ps: ParamSet, source: str | Path, set_source: bool = True) -> tuple[ParamSet, list[str]]:
+def import_measured_csv(ps: ParamSet, source: str | Path | None = None, set_source: bool = True,
+                        text: str | None = None) -> tuple[ParamSet, list[str]]:
     """Read measured block values from a CSV and return ``(new_set, messages)``.
 
     Rows are ``path,value[,unit]`` (a header row and ``#`` comments are skipped). ``path`` is a
@@ -198,26 +199,34 @@ def import_measured_csv(ps: ParamSet, source: str | Path, set_source: bool = Tru
     (``14,2``) are accepted (Excel with a Polish locale). When a unit is given it must equal
     the field unit, otherwise the row is skipped. With ``set_source`` every block that
     received a value is switched to ``source = "measured"``. Bad rows are reported in the
-    messages and skipped; the input set is not changed.
+    messages and skipped; the input set is not changed. ``source`` is a file path (a missing
+    file raises ``FileNotFoundError``); pass CSV content as ``text=`` instead. Tab-separated
+    files are accepted too; non-finite values (``nan``, ``inf``) are rejected.
     """
     import csv
     import io as _io
 
     from trxsim.params import paths
 
-    text = Path(source).read_text(encoding="utf-8-sig") if not str(source).lstrip().count("\n") and Path(source).exists() \
-        else str(source)
+    if text is None:
+        if source is None:
+            raise ValueError("give a CSV file path or text=")
+        p = Path(source)
+        if not p.is_file():
+            raise FileNotFoundError(f"CSV file not found: {p}")
+        text = p.read_text(encoding="utf-8-sig")
     lines = [ln for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
     if not lines:
         return ps.model_copy(deep=True), ["no data rows"]
-    delim = ";" if (";" in lines[0] and "," not in lines[0].split(";")[0]) else ","
+    first = lines[0]
+    delim = "\t" if "\t" in first else (";" if (";" in first and "," not in first.split(";")[0]) else ",")
     out, msgs, touched = ps.model_copy(deep=True), [], set()
     for n, row in enumerate(csv.reader(_io.StringIO("\n".join(lines)), delimiter=delim), start=1):
         row = [c.strip() for c in row]
         if len(row) < 2 or not row[0]:
             msgs.append(f"row {n}: expected path,value[,unit]")
             continue
-        path, sval = row[0], row[1].replace(",", ".") if delim == ";" else row[1]
+        path, sval = row[0], row[1].replace(",", ".") if delim in (";", "\t") else row[1]
         if n == 1 and path.lower() in ("path", "parameter", "name"):
             continue
         meas_path = path if ".measured." in path else (path.rsplit(".", 1)[0] + ".measured." + path.rsplit(".", 1)[-1]
@@ -226,6 +235,9 @@ def import_measured_csv(ps: ParamSet, source: str | Path, set_source: bool = Tru
             value = float(sval)
         except ValueError:
             msgs.append(f"row {n}: {path}: value {row[1]!r} is not a number")
+            continue
+        if not math.isfinite(value):
+            msgs.append(f"row {n}: {path}: value {row[1]!r} is not finite")
             continue
         try:
             unit = paths.meta(meas_path).get("unit", "")

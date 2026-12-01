@@ -248,8 +248,13 @@ def cmd_sweep(args: argparse.Namespace) -> int:
                             asw.x_is_int(ps, args.x))
     if args.sim:
         from trxsim.sim.sweep import sim_sweep
+        kw: dict[str, Any] = {"quadrature": args.quadrature}
+        if args.offset is not None:
+            kw["offset_hz"] = args.offset
+        if args.offset2 is not None:
+            kw["offset2_hz"] = args.offset2
         res = sim_sweep(ps, args.x, vals, args.sim, pin_dbm=args.pin if args.pin is not None else -60.0,
-                        code=args.code)
+                        code=args.code, **kw)
     else:
         if not args.y:
             raise ValueError("give at least one --y metric (or --sim measurement)")
@@ -261,6 +266,8 @@ def cmd_sweep(args: argparse.Namespace) -> int:
         print(f"limit {k}: " + ", ".join(f"{ln.req_id} {ln.op} {_f(ln.limit, 'g')}" for ln in lines))
     for e in res.errors:
         print(f"WARNING: {e}")
+    for n in res.notes:
+        print(f"NOTE: {n}")
     if args.csv:
         _write(args.csv, res.to_csv())
     return 0
@@ -416,6 +423,10 @@ def build_parser() -> argparse.ArgumentParser:
                                                   "rx_nf_db, tx_pout_dbm, tx_evm_pct")
     s.add_argument("--pin", type=float, help="operating Pin [dBm]")
     s.add_argument("--code", type=int, help="force the VGA code")
+    s.add_argument("--offset", type=float, help="simulated RX tone offset Δ1 [Hz] (default 3e6)")
+    s.add_argument("--offset2", type=float, help="simulated RX second tone Δ2 [Hz] (default 4e6)")
+    s.add_argument("--quadrature", action="store_true",
+                   help="simulated TX with an ideal I/Q up-mixer (meaningful EVM; PLAN §15)")
     s.add_argument("--csv", help="write the result as CSV")
     s.set_defaults(func=cmd_sweep)
 

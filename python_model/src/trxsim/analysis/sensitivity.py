@@ -70,5 +70,7 @@ def tornado(
             d = b - a
             if d != 0.0:
                 rows.append(TornadoRow(path, m, step, a, b, d, d / (2.0 * step)))
+    if progress is not None and not (cancel is not None and cancel()):
+        progress(len(params), len(params))
     rows.sort(key=lambda r: -abs(r.delta))
     return rows

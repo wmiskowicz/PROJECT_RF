@@ -25,7 +25,7 @@ from trxsim.gui.schematic import SchematicView, badges_for
 from trxsim.gui.status import block_status, block_summary
 from trxsim.gui.waveform_view import WaveformView
 from trxsim.gui.widgets import Debouncer
-from trxsim.gui.workers import SimRequest, SimWorker
+from trxsim.gui.workers import SimRequest, SimWorker, TaskWorker
 from trxsim.params import io
 from trxsim.params.schema import BLOCK_PATHS, ParamSet
 from trxsim.sim.signal import RxStimulus, SimResult, TxStimulus
@@ -94,6 +94,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.tone_tab, "Tone plan")
         self.tone_tab.useForSimulation.connect(self.use_tone_pair)
         self._dialogs: list[QWidget] = []
+        self._export_worker: TaskWorker | None = None
         self.tabs.addTab(self.log_view, "Log")
 
         split = QSplitter(Qt.Orientation.Vertical)
@@ -565,17 +566,33 @@ class MainWindow(QMainWindow):
         self.log(f"LaTeX tables written to {p}")
         return p
 
-    def export_html(self, path: str | Path | None = None) -> Path | None:
-        """Export > HTML report (with the spectra of the last simulation)."""
+    def export_html(self, path: str | Path | None = None, block: bool = False) -> Path | TaskWorker | None:
+        """Export > HTML report (with the spectra of the last simulation).
+
+        The matplotlib rendering runs in a :class:`TaskWorker` (PLAN.md §0 rule 8); with
+        ``block=True`` it runs here and the path is returned (tests, scripts).
+        """
         from trxsim.report import html_report
         path = path or self._save_name("Export HTML report", "trxsim_report.html", "HTML (*.html)")
         if not path:
             return None
         last = self.last_result
         sims = [last] if last is not None and not last.meta.get("fake") else []
-        p = html_report.write(path, self.ps, sims=sims)
-        self.log(f"HTML report written to {p}")
-        return p
+        ps = self.ps.model_copy(deep=True)
+        if block:
+            p = html_report.write(path, ps, sims=sims)
+            self.log(f"HTML report written to {p}")
+            return p
+        if self._export_worker is not None and self._export_worker.isRunning():
+            return None
+        w = TaskWorker(lambda _progress, _cancel: html_report.write(path, ps, sims=sims), self)
+        w.succeeded.connect(lambda p: (self.log(f"HTML report written to {p}"),
+                                       self.statusBar().showMessage(f"HTML report written to {p}", 8000)))
+        w.failed.connect(lambda msg: self._error("HTML export failed", msg.splitlines()[0]))
+        self._export_worker = w
+        self.statusBar().showMessage("writing the HTML report…")
+        w.start()
+        return w
 
     def copy_req_rows(self) -> str:
         """Export > Copy \\req rows to the clipboard."""
@@ -625,6 +642,20 @@ class MainWindow(QMainWindow):
         """Append a line to the Log tab."""
         self.log_view.appendPlainText(text)
 
+    def stop_workers(self, timeout_ms: int = 30000) -> None:
+        """Cancel and wait for every background thread (simulation, sweep, MC, tornado, export).
+
+        A QThread that is still running when its owner is destroyed aborts the process.
+        """
+        workers = [self.worker, self.sweep_tab.worker, self._export_worker]
+        workers += [getattr(d, "worker", None) for d in self._dialogs]
+        for w in workers:
+            if w is not None and w.isRunning():
+                w.cancel()
+        for w in workers:
+            if w is not None and w.isRunning():
+                w.wait(timeout_ms)
+
     def _restore_geometry(self) -> None:
         g = self.settings.value("geometry")
         s = self.settings.value("state")
@@ -636,9 +667,7 @@ class MainWindow(QMainWindow):
             self.restoreState(s)
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
-        if self.worker is not None and self.worker.isRunning():
-            self.worker.cancel()
-            self.worker.wait(5000)
+        self.stop_workers()
         if not self._maybe_save():
             event.ignore()
             return

@@ -299,7 +299,7 @@ class MonteCarloDialog(QDialog):
         self.setWindowTitle("Tolerance Monte Carlo")
         self.resize(1100, 750)
         self.ps = ps.model_copy(deep=True)
-        self.result: montecarlo.MonteCarloResult | None = None
+        self.mc_result: montecarlo.MonteCarloResult | None = None
         self.worker: TaskWorker | None = None
         self.n = QSpinBox()
         self.n.setRange(10, 100000)
@@ -361,7 +361,7 @@ class MonteCarloDialog(QDialog):
 
     def show_result(self, r: montecarlo.MonteCarloResult) -> None:
         """Fill the yield table and the histograms."""
-        self.result = r
+        self.mc_result = r
         rows = sorted(r.yield_by_req.items(), key=lambda kv: kv[1])
         _fill(self.yield_table, [["ALL", f"{100 * r.yield_all:.1f}"]] + [[k, f"{100 * v:.1f}"] for k, v in rows])
         for i, (k, v) in enumerate(rows, start=1):
@@ -399,6 +399,8 @@ class SensitivityDialog(QDialog):
         self.top.setRange(3, 60)
         self.top.setValue(15)
         self.run_btn = QPushButton("Run")
+        self.cancel_btn = QPushButton("Cancel")
+        self.cancel_btn.setEnabled(False)
         self.status = QLabel("step: 1 % of the value, or ±0.1 for dB fields")
         self.plot = pg.PlotWidget()
         self.plot.showGrid(x=True, alpha=0.3)
@@ -408,6 +410,7 @@ class SensitivityDialog(QDialog):
             top.addWidget(QLabel(lbl))
             top.addWidget(w)
         top.addWidget(self.run_btn)
+        top.addWidget(self.cancel_btn)
         top.addWidget(self.status, 1)
         split = QSplitter(Qt.Orientation.Vertical)
         split.addWidget(self.plot)
@@ -419,6 +422,7 @@ class SensitivityDialog(QDialog):
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
         self.run_btn.clicked.connect(self.run)
+        self.cancel_btn.clicked.connect(lambda: self.worker and self.worker.cancel())
 
     def run(self) -> TaskWorker:
         """Compute the tornado in a worker."""
@@ -427,9 +431,10 @@ class SensitivityDialog(QDialog):
         w.progress.connect(lambda d, t: self.status.setText(f"{d}/{t} parameters"))
         w.succeeded.connect(self.show_rows)
         w.failed.connect(lambda msg: self.status.setText(f"failed: {msg.splitlines()[0]}"))
-        w.finished.connect(lambda: self.run_btn.setEnabled(True))
+        w.finished.connect(lambda: (self.run_btn.setEnabled(True), self.cancel_btn.setEnabled(False)))
         self.worker = w
         self.run_btn.setEnabled(False)
+        self.cancel_btn.setEnabled(True)
         w.start()
         return w
 
@@ -441,8 +446,9 @@ class SensitivityDialog(QDialog):
         self.table.horizontalHeader().setStretchLastSection(False)
         self.plot.clear()
         n = len(self.rows)
+        cancelled = self.worker is not None and self.worker.is_cancelled()
         if not n:
-            self.status.setText("no parameter changes this metric")
+            self.status.setText("cancelled" if cancelled else "no parameter changes this metric")
             return
         mid = [(r.low + r.high) / 2.0 for r in self.rows]
         ys = np.arange(n)[::-1].astype(float)
@@ -452,13 +458,14 @@ class SensitivityDialog(QDialog):
         self.plot.addItem(pg.BarGraphItem(x0=np.zeros(n), x1=hi, y=ys, height=0.6, brush="#d62728"))
         self.plot.hideAxis("left")
         for y, r in zip(ys, self.rows):                 # parameter name above its bar
-            label = pg.TextItem(r.param, color="w", anchor=(0.5, 1.0))
+            label = pg.TextItem(r.param, color="k", anchor=(0.5, 1.0), fill=pg.mkBrush(255, 255, 255, 200))
             label.setPos(0.0, float(y) + 0.32)
             self.plot.addItem(label)
         self.plot.setYRange(-0.6, n - 0.2)
         self.plot.getAxis("bottom").enableAutoSIPrefix(False)
         self.plot.setLabel("bottom", f"Δ {self.rows[0].metric} (blue: −step, red: +step)")
-        self.status.setText(f"{len(rows)} parameters affect the metric; top {n} shown")
+        partial = " (cancelled: partial result)" if cancelled else ""
+        self.status.setText(f"{len(rows)} parameters affect the metric; top {n} shown{partial}")
 
 
 # =========================================================================================

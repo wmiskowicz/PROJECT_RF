@@ -49,6 +49,7 @@ class SweepResult:
     y: dict[str, np.ndarray]
     limits: dict[str, tuple[LimitLine, ...]] = field(default_factory=dict)
     errors: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()           # caveats to show with the plot (e.g. real-mixer EVM)
 
     def to_csv(self) -> str:
         """CSV text: one column for X and one per metric."""

@@ -105,8 +105,8 @@ def test_monte_carlo_dialog(win):
     d = win.monte_carlo_dialog()
     d.n.setValue(60)
     w = d.run()
-    assert wait_until(lambda: d.result is not None and not w.isRunning(), 60)
-    assert d.result.n == 60 and d.yield_table.rowCount() == len(d.result.yield_by_req) + 1
+    assert wait_until(lambda: d.mc_result is not None and not w.isRunning(), 60)
+    assert d.mc_result.n == 60 and d.yield_table.rowCount() == len(d.mc_result.yield_by_req) + 1
     assert d.yield_table.item(0, 0).text() == "ALL"
     assert any(p.getPlotItem().listDataItems() or p.getPlotItem().items for p in d.hists)
 
@@ -124,16 +124,16 @@ def test_sensitivity_dialog(win):
 def test_interface_dialog(win):
     d = win.interface_dialog()
     assert d.table.rowCount() >= 10
-    assert "0 interface(s) with warnings" in d.summary.text()
+    assert "1 interface(s) with warnings" in d.summary.text()       # I10 OP1dB (= BUD-05a)
     d.set_paramset(paths.set_value(win.ps, "rx.vga.rin_ohm", 20e3))
-    assert "1 interface(s) with warnings" in d.summary.text()
+    assert "2 interface(s) with warnings" in d.summary.text()
 
 
 def test_exports(win, tmp_path):
     p = win.export_latex(tmp_path / "t.tex")
     text = p.read_text(encoding="utf-8")
     assert r"\begin{tabularx}" in text and r"\req[met]{SYS-06}" in text
-    h = win.export_html(tmp_path / "r.html")
+    h = win.export_html(tmp_path / "r.html", block=True)
     assert "data:image/png;base64," in h.read_text(encoding="utf-8")
     rows = win.copy_req_rows()
     assert QApplication.clipboard().text() == rows and rows.count(r"\req[") == len(win.req_results)
@@ -148,3 +148,30 @@ def test_import_csv(win, tmp_path):
     assert win.ps.rx.dmix.source == "measured" and win.ps.rx.dmix.measured == {"iip3_vpk": 0.5}
     assert win.dirty and win.windowTitle().endswith("*")
     assert win.req_tab.row_for("BUD-02b") != before        # requirements recomputed
+
+
+def test_html_export_runs_in_worker(win, tmp_path):
+    w = win.export_html(tmp_path / "bg.html")
+    assert w is not None and wait_until(lambda: not w.isRunning() and (tmp_path / "bg.html").exists(), 30)
+
+
+def test_close_stops_running_sweep(win):
+    st = win.sweep_tab
+    st.simulated.setChecked(True)
+    st.x_combo.setCurrentText("pin_dbm")
+    st.start.setValue(-80.0)
+    st.stop.setValue(-30.0)
+    st.points.setValue(40)
+    st.set_checked_y(["rx_gain_db"])
+    w = st.run()
+    assert wait_until(lambda: "running" in st.status.text(), 5)
+    win.stop_workers()
+    assert not w.isRunning()
+
+
+def test_sensitivity_cancel_button(win):
+    d = win.sensitivity_dialog()
+    w = d.run()
+    d.cancel_btn.click()
+    assert wait_until(lambda: not w.isRunning(), 60)
+    assert "cancelled" in d.status.text() or d.rows

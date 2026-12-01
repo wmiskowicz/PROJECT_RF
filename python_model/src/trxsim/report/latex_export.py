@@ -32,6 +32,8 @@ _SYM = [("√Hz", r"$\sqrt{\mathrm{Hz}}$"), ("Ω", r"$\Omega$"), ("µ", r"$\mu$"
         ("≥", r"$\geq$"), ("≤", r"$\leq$"), ("±", r"$\pm$"), ("−", r"$-$"), ("→", r"$\to$"),
         ("∥", r"$\parallel$"), ("·", r"$\cdot$"), ("°", r"$^\circ$"), ("Δ", r"$\Delta$"),
         ("…", r"\dots{}"), ("²", r"$^2$")]
+#: Units printed with an SI prefix (12e6 Hz → 12\,MHz), as in the documents.
+_SI_UNITS = {"Hz", "F", "Ω", "s", "A", "W"}
 _BLOCK_NAMES = {"lna": "LNA", "dmix": "DMIX", "ac": "AC", "vga": "VGA", "lpf": "LPF", "adc": "ADC",
                 "dac": "DAC", "umix": "UMIX", "bpf": "BPF", "drv": "DRV", "pa": "PA"}
 
@@ -54,6 +56,12 @@ def num(v: float | None, unit: str = "", digits: int = 3) -> str:
         return "--"
     if isinstance(v, float) and math.isinf(v):
         return r"$\infty$"
+    if unit in _SI_UNITS and v != 0:
+        for exp, pre in ((9, "G"), (6, "M"), (3, "k"), (0, ""), (-3, "m"), (-6, "µ"), (-9, "n"),
+                         (-12, "p"), (-15, "f")):
+            if abs(v) >= 10.0 ** exp * (1 - 1e-12):
+                v, unit = v / 10.0 ** exp, pre + unit
+                break
     s = f"{v:.{digits}g}"
     if "e" in s:
         m, e = s.split("e")
@@ -189,7 +197,10 @@ def iip3_table(lb: LinearityBreakdown) -> str:
 
 def level_plan_table(lp: LevelPlan) -> str:
     """RX level plan: node | one column per Pin (Vpp diff., code in the header)."""
-    cols = lp.columns
+    cols: list = []
+    for c in lp.columns:                       # the user-Pin column often repeats a fixed one
+        if not any(c.pin_dbm == d.pin_dbm and c.code == d.code for d in cols):
+            cols.append(c)
     header = ["Node"] + [f"{num(c.pin_dbm, 'dBm')} (code {c.code})" for c in cols]
     nodes = [n.node for n in cols[0].nodes] if cols else []
     rows = [[escape(n)] + [vpp(c.node(n).vpk) for c in cols] for n in nodes]
@@ -227,15 +238,32 @@ def all_budget(ps: ParamSet) -> ParamSet:
     return out
 
 
+def all_measured(ps: ParamSet) -> ParamSet:
+    """Copy with ``source = "measured"`` on every block that has measured entries (the *design* chain)."""
+    out = ps.model_copy(deep=True)
+
+    def walk(obj: BaseModel) -> None:
+        if isinstance(obj, BlockBase) and obj.measured:
+            obj.source = "measured"
+        for name in type(obj).model_fields:
+            v = getattr(obj, name)
+            if isinstance(v, BaseModel):
+                walk(v)
+
+    walk(out)
+    return out
+
+
 def full_export(ps: ParamSet, ps_measured: ParamSet | None = None, version: str = "") -> str:
     """All tables in one ``.tex`` snippet: budget and results, ``\\req`` rows, RX noise (max
     gain), RX IIP3 (min gain), RX level plan, TX levels. ``ps_measured`` fills the *design*
     column and the requirement rows (default ``ps``)."""
-    design = ps_measured if ps_measured is not None else ps
+    design = all_measured(ps_measured if ps_measured is not None else ps)
     res = compute_budget(design)
     parts = [f"% trxsim {version} export".replace("  ", " "),
              "% --- Budget and results (integrator.tex placeholder)", budget_results_table(ps, ps_measured),
-             "% --- Requirements", requirements_rows(evaluate(design, res)),
+             "% --- Requirements (RF_PROJECT.tex environment)",
+             "\\begin{requirements}\n" + requirements_rows(evaluate(design, res)) + "\\end{requirements}\n",
              "% --- RX noise (max gain)", noise_table(res.rx.noise_maxgain),
              "% --- RX IIP3 (min gain)", iip3_table(res.rx.linearity_mingain),
              "% --- RX level plan", level_plan_table(res.rx.level_plan),
@@ -260,7 +288,7 @@ def budget_results_table(
     keep = set(ids) if ids is not None else None
     reqs = [r for r in reqs if (r.id in keep if keep is not None else not r.metric.startswith("param:"))]
     stub_ps = all_budget(ps_budget)
-    design_ps = ps_measured if ps_measured is not None else ps_budget
+    design_ps = all_measured(ps_measured if ps_measured is not None else ps_budget)
     stub = {r.id: r for r in evaluate(stub_ps, compute_budget(stub_ps), reqs)}
     design = {r.id: r for r in evaluate(design_ps, compute_budget(design_ps), reqs)}
     rows = []
