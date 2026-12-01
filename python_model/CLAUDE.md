@@ -1,0 +1,54 @@
+# python_model: `trxsim`, a system model of the 6 GHz Wi-Fi TRX
+
+The specification is [PLAN.md](PLAN.md). Read the sections you need before you write code. The plan is
+the source of truth. If code and plan disagree, follow the plan or ask.
+
+## Scope
+- Work only inside `python_model/`. Never edit the LaTeX files, the block directories
+  (`../lna`, `../dmix`, …) or `../integrator/veriloga/`. You may read them.
+- Python ≥ 3.11, Windows and Linux. Dependencies: PLAN.md §0 rule 4 only.
+
+## Commands
+```
+python -m venv .venv
+.venv\Scripts\activate            # Linux: source .venv/bin/activate
+pip install -e .[dev]
+pytest -q                          # fast tests
+pytest -q -m slow                  # simulator runtime tests
+trxsim budget                      # analytic budget, default preset
+trxsim-gui                         # GUI
+```
+
+## Conventions (PLAN.md §0 and §2.1; must not be broken)
+- Units in names: `gain_db`, `f0_hz`, `vn_nv_rthz`, `iip3_vpk`, `iip3_dbm`, `current_ma`.
+  SI units inside the engines; convert only through `trxsim.units`.
+- On-chip signals are **differential peak voltage**. 50 Ω ports in dBm with
+  `P = Vpk²/(2·50)`. The RX input is the **pin voltage** of a matched port. The source noise is
+  `k·T·R_s` at the pin.
+- No Python loops over samples. Use `sosfilt`, never `lfilter` with `ba` coefficients, for
+  the RF filters.
+- The engines (`analysis/`, `sim/`) never import Qt. The GUI and the CLI call only the public
+  functions of the engines.
+- Default numbers come from `presets/latex_v0_4.yaml` (PLAN.md §6). Do not change a preset
+  value without being asked. The golden tests (PLAN.md §10) depend on them.
+- A golden test fails → fix the code, never the expected value. If you believe the
+  expected value is wrong, stop and report it with your calculation.
+
+## Frozen interfaces (after the tag `phase2-freeze`)
+`src/trxsim/params/schema.py`, `src/trxsim/analysis/results.py`, `src/trxsim/sim/signal.py`.
+Only the main session changes them. A subagent that needs a change stops and reports it.
+
+## Agents (PLAN.md §16)
+| Agent | Model | Use |
+|---|---|---|
+| `sim-builder` | Opus | Phase 3 and 6, owns `src/trxsim/sim/`; run with `isolation: "worktree"` |
+| `gui-builder` | Sonnet | Phase 4, owns `src/trxsim/gui/`; run with `isolation: "worktree"` |
+| `plan-reviewer` | Opus | read-only review against PLAN.md after each phase and before each merge |
+| `test-runner` | Haiku | runs pytest and returns only the failures |
+
+The main session does Phases 0–2 and 5 itself, merges the builder branches (sim first,
+then GUI) and runs the full test suite after each merge.
+
+## Progress log
+Update this list at the end of each phase (one line: phase, date, commit, notes).
+- (none yet)
