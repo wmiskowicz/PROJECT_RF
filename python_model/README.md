@@ -12,8 +12,8 @@ python -m venv .venv
 pip install -e .[dev]
 pytest -q                          # fast tests
 pytest -q -m slow                  # simulator runtime tests
-trxsim budget                      # analytic budget with the default preset
-trxsim budget --pin -60 --code 20 --json out/budget.json
+trxsim budget                      # analytic budget with the default preset (Phase 2)
+trxsim budget --pin -60 --code 20 --json out/budget.json   # (Phase 2)
 trxsim-gui                         # GUI (Phase 4)
 ```
 
