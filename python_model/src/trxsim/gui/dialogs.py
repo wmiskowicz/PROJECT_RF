@@ -12,9 +12,9 @@ from PySide6.QtWidgets import (
 )
 
 from trxsim.gui.nodes import NODE_DOMAIN
-from trxsim.sim.dsp import is_int
 from trxsim.gui.widgets import EngSpinBox
 from trxsim.params.schema import ParamSet
+from trxsim.sim.dsp import is_int
 from trxsim.sim.signal import RX_NODES, TX_NODES, RxStimulus, TxStimulus
 
 #: Stimulus fields shown per mode and kind.
@@ -62,7 +62,8 @@ def snapped_frequency(f_hz: float, t_meas_s: float) -> float:
 
 def estimate_run(ps: ParamSet, mode: str, probes: set[str] | None, stim: RxStimulus | TxStimulus) -> dict[str, Any]:
     """Snapped stimulus frequencies, samples per domain and the memory estimate."""
-    t_meas = ps.sim.t_meas_s
+    # the engine snaps t_meas to the BB sample grid before it snaps the frequencies (engine.make_timing)
+    t_meas = round(ps.sim.t_meas_s * ps.sim.fs_bb_hz) / ps.sim.fs_bb_hz
     t_tot = ps.sim.t_settle_s + t_meas
     nodes = RX_NODES if mode == "rx" else TX_NODES
     sel = [n for n in nodes if probes is None or n in probes]

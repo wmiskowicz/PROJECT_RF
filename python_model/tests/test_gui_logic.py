@@ -9,7 +9,8 @@ from trxsim.gui.dialogs import coherence_warnings, estimate_run, snapped_frequen
 from trxsim.gui.form_model import PANEL_PATHS, field_specs, get_by_path, grouped, req_matches
 from trxsim.gui.status import block_status, blocks_for_req, format_limit, req_domain
 from trxsim.gui.waveform_view import (
-    level_at, pick_markers, span_range, spectrum_unit, tx_constellation, wanted_frequency,
+    REAL_MIXER_CAVEAT, WaveformView, evm_caveat, level_at, pick_markers, span_range, spectrum_unit,
+    tx_constellation, wanted_frequency,
 )
 from trxsim.gui.widgets import format_eng, parse_eng, split_unit
 from trxsim.params import io
@@ -282,3 +283,28 @@ def test_real_engine_tx_evm_constellation():
     # a tone run has no reference
     res2 = engine.run_tx(ps, TxStimulus(), {"tx_out"}, None)
     assert tx_constellation(res2, 0.25) is None
+
+
+def test_evm_caveat_real_mixer_vs_quadrature(qapp):
+    ps = io.load_default()
+    stim = TxStimulus(kind="modulated", modulation="qam16", symbol_rate_hz=10e6, f_bb_hz=0.0)
+    real = engine.run_tx(ps, stim, {"tx_out"}, None)
+    iq = engine.simulate_tx(ps, stim, {"tx_out"}, quadrature=True)
+    assert not real.meta["quadrature"] and iq.meta["quadrature"] is True
+    assert evm_caveat(real.meta) == REAL_MIXER_CAVEAT and "100 %" in REAL_MIXER_CAVEAT
+    assert "not a modulation-quality figure" in REAL_MIXER_CAVEAT and "Phase 6" in REAL_MIXER_CAVEAT
+    assert evm_caveat(iq.meta) is None
+    v = WaveformView()
+    v.set_result(real, 6e9)
+    txt = v.const_label.text()
+    assert txt.startswith("EVM = ") and REAL_MIXER_CAVEAT in txt  # number is shown, with the caveat
+    v.set_result(iq, 6e9)
+    assert v.const_label.text().startswith("EVM = ") and "100 %" not in v.const_label.text()
+    assert "Real mixer" not in v.const_label.text()
+
+
+def test_wanted_frequency_uses_abs_at_baseband():
+    m = {"mode": "rx", "snapped": {"f_lo_hz": 6e9, "offset_hz": -1e6}}
+    assert wanted_frequency(m, "adc_in", "bb") == 1e6
+    assert wanted_frequency(m, "adc_out", "digital") == 1e6
+    assert wanted_frequency(m, "lna_out", "rf") == 6e9 - 1e6

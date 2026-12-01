@@ -53,6 +53,7 @@ class MainWindow(QMainWindow):
         self.req_results: list[ReqResult] = []
         self.last_result: SimResult | None = None
         self.worker: SimWorker | None = None
+        self._run_alpha = 0.25
         self.stims: dict[str, RxStimulus | TxStimulus] = self._load_stims()
         if ps is None:
             self._apply_saved_convention(self.ps)  # _saved stays as loaded: the set shows dirty
@@ -448,6 +449,7 @@ class MainWindow(QMainWindow):
         worker = SimWorker(SimRequest(mode, ps, stim, probes), self)
         self.worker = worker
         self._sim_mode = mode
+        self._run_alpha = float(stim.rrc_alpha)  # of the stimulus actually run
         self.act_sim.setEnabled(False)
         self.log(f"simulation started: {mode.upper()} {stim.kind}, probes: "
                  f"{'all' if probes is None else ', '.join(sorted(probes)) or 'none'}")
@@ -487,7 +489,7 @@ class MainWindow(QMainWindow):
         probes = list(res.signals)
         preferred = [n for n in ("lna_out", "adc_in", "tx_out", "pa_in") if n in probes]
         self.wave_tab.set_result(res, self.ps.lo.f_hz, (preferred or probes)[:2],
-                                 rrc_alpha=self.stims["tx"].rrc_alpha)
+                                 rrc_alpha=self._run_alpha)
         self.tabs.setCurrentWidget(self.wave_tab)
         self.simulationFinished.emit(res)
 

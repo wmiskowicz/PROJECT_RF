@@ -2,8 +2,8 @@
 
 import pytest
 from gui_helpers import wait_until
-from PySide6.QtCore import QEvent, QPointF, QSettings, Qt
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QLabel
 
 from trxsim.gui.main_window import MainWindow
@@ -209,9 +209,7 @@ def test_chip_tooltip_and_click_select_row(win):
     tip = chip.toolTip()
     assert "DMIX-15a" in tip and "limit:" in tip and "0.7" in tip
     win.tabs.setCurrentWidget(win.wave_tab)
-    ev = QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(1, 1), Qt.MouseButton.LeftButton,
-                     Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
-    chip.mousePressEvent(ev)
+    QTest.mouseClick(chip, Qt.MouseButton.LeftButton)
     assert win.tabs.currentWidget() is win.req_tab
     sel = win.req_tab.view.selectionModel().selectedRows()
     assert sel and sel[0].data() in ("DMIX-15a", "DMIX-15b")

@@ -29,6 +29,10 @@ PALETTE = ["#1f77b4", "#d62728", "#2ca02c", "#ff7f0e", "#9467bd", "#8c564b", "#e
 DBM_NODES = ("rx_in", "tx_out")
 SPANS = ("Auto", "BB 0 - 30 MHz", "RF 0 - 24 GHz", "LO +/- 50 MHz")
 WINDOWS = (("rect (coherent)", "rect"), ("Blackman-Harris 4", "bh4"))
+REAL_MIXER_CAVEAT = (
+    "Real mixer (PLAN §2): the unwanted sideband falls inside the demodulated band, so EVM ≈ 100 % "
+    "by construction. This is not a modulation-quality figure. An ideal I/Q drive comes in Phase 6."
+)
 UNIT_TEXT = {"dBV": "dBV pk", "dBm50": "dBm (50 Ω)"}
 
 
@@ -58,7 +62,7 @@ def wanted_frequency(meta: dict[str, Any], node: str, domain: str) -> float | No
         return None
     if domain == "rf":
         return None if f_lo is None else f_lo + f
-    return f
+    return abs(f)
 
 
 def level_at(f: np.ndarray, db: np.ndarray, f0: float, tol_bins: int = 1) -> float | None:
@@ -89,6 +93,11 @@ def pick_markers(f: np.ndarray, db: np.ndarray, n: int = 8, span_db: float = 70.
     idx = idx[(idx >= 0) & (idx < db.size)]
     idx = idx[np.argsort(db[idx])[::-1]][:n]
     return [(float(f[i]), float(db[i]), float(db[i] - ref)) for i in idx]
+
+
+def evm_caveat(meta: dict[str, Any]) -> str | None:
+    """Caveat text for the EVM of a run (``None`` for an ideal I/Q drive, ``meta["quadrature"]``)."""
+    return None if meta.get("quadrature") is True else REAL_MIXER_CAVEAT
 
 
 def envelope(sig: Signal) -> np.ndarray:
@@ -316,13 +325,16 @@ class WaveformView(QWidget):
         assert self.result is not None
         f0 = wanted_frequency(self.result.meta, node, sig.domain)
         ref = level_at(f_p, db_p, f0) if f0 is not None else None
+        unit = "dBc" if ref is not None else "dBr (top)"  # no wanted tone: relative to the strongest peak
         for fm, lv, dbc in pick_markers(f_p, db_p, n=6, ref_db=ref):
-            txt = pg.TextItem(f"{_si(fm)}Hz\n{lv:.1f} dB\n{dbc:+.1f} dBc", color=colour, anchor=(0.5, 1.0))
+            txt = pg.TextItem(f"{_si(fm)}Hz\n{lv:.1f} dB\n{dbc:+.1f} {unit}", color=colour, anchor=(0.5, 1.0))
             txt.setPos(fm, lv)
             self.spec_plot.addItem(txt)
             self.spec_plot.plot([fm], [lv], pen=None, symbol="t1", symbolSize=7, symbolBrush=colour)
 
     def _draw_constellation(self, res: SimResult) -> None:
+        self.const_label.setStyleSheet("")
+        self.const_plot.setTitle(None)
         if res.meta.get("mode") == "rx":
             self.const_label.setText("RX EVM not available (Phase 6)")
             return
@@ -331,11 +343,21 @@ class WaveformView(QWidget):
             self.const_label.setText("EVM and constellation are shown for modulated TX runs (probe tx_out).")
             return
         ev = info["evm"]
-        self.const_label.setText(f"EVM = {ev.evm_pct:.2f} % ({ev.evm_db:.1f} dB) at tx_out")
+        text = f"EVM = {ev.evm_pct:.2f} % ({ev.evm_db:.1f} dB) at tx_out"
+        caveat = evm_caveat(res.meta)
+        if caveat:
+            text += "\n" + caveat
+        self.const_label.setText(text)
+        self.const_label.setWordWrap(True)
+        if caveat:
+            self.const_label.setStyleSheet("color: #a05a00; font-weight: bold;")
         if info["rx"] is not None:
             rx = info["rx"]
+            brush = (150, 150, 150, 90) if caveat else (31, 119, 180, 120)  # greyed when not meaningful
             self.const_plot.plot(rx.real, rx.imag, pen=None, symbol="o", symbolSize=4,
-                                 symbolBrush=(31, 119, 180, 120), symbolPen=None)
+                                 symbolBrush=brush, symbolPen=None)
+            if caveat:
+                self.const_plot.setTitle("not a modulation-quality figure (real mixer)")
             ideal = info["ideal"]
             self.const_plot.plot(ideal.real, ideal.imag, pen=None, symbol="+", symbolSize=12,
                                  symbolPen=pg.mkPen("#d62728", width=2))
