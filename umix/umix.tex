@@ -39,19 +39,45 @@ Source: project specification, requirements changeover v0.2 and the system budge
 	\req{UMIX-22}{Spurious output}{LO feedthrough $\leq -30$\,dBc relative to the wanted sideband (incl.\ $\pm 50$\,mV DAC CM and 5\,mV diff.\ DAC offset); the unwanted sideband is not filtered (no I/Q, see TX budget)}{SYS-08}
 \end{requirements}
 
-\noindent\textit{Budget notes.} The 0.55\,V input common mode leaves no room for a tail
-current source under an NMOS $g_m$ pair at 1.1\,V. Use a pseudo-differential,
-resistively degenerated $g_m$ stage or a PMOS input. The 12\,dB back-off makes
-sure the UMIX never limits the TX $P_\mathrm{1dB}$ (BUD-05).
+\noindent\textit{Budget notes.} The selected Gilbert-cell topology must be
+verified at 1.1\,V over the full input common-mode range of 0.50--0.60\,V.
+Voltage headroom in the input pair, tail current source and LO switching quad
+is a design constraint; compliance with the gain and linearity requirements
+has not yet been demonstrated. The 12\,dB back-off is the allocated margin
+intended to keep the UMIX from limiting the TX compression performance (BUD-05).
 
 % -----------------------------------------------------------------------------
 \section{Overview}
 
 \subsection{Architecture}
-\placeholder{mixer topology, LO drive, BPF topology and centre frequency}
+The UMIX uses an active, double-balanced Gilbert-cell upconversion mixer.
+A differential NMOS input pair converts the baseband voltage at INP/INN
+into signal currents. An NMOS switching quad driven by the differential
+6\,GHz LO commutates these currents to the RF output. A tail current source
+sets the input-pair bias; the bias circuitry is implemented inside the block.
+
+The LO is AC-coupled to LOP/LON, with the switch-gate DC bias set internally.
+The transformer primary forms the differential RF load, with its centre tap
+connected to VDD. Together with the tuning and parasitic capacitances, it
+forms the BPF tank centred at 6.0\,GHz. The secondary provides AC coupling
+to the driver, which establishes its own input DC bias. The loaded quality
+factor and harmonic attenuation remain subject to verification with the
+actual driver input impedance.
+
+This is a single mixing path, without I/Q image cancellation. A real baseband
+tone therefore produces both $f_{\mathrm{LO}}-f_{\mathrm{BB}}$ and
+$f_{\mathrm{LO}}+f_{\mathrm{BB}}$. The BPF passes both sidebands within the
+channel; conversion gain is specified for one wanted sideband, including
+transformer and BPF loss. Device dimensions, operating currents and achieved
+performance will be established by transistor-level simulation.
 
 \subsection{Schematic}
-\figplaceholder{UMIX and BPF schematic}{fig:umix-schematic}
+\begin{figure}[htbp]
+	\centering
+	\includegraphics[width=\textwidth]{umix/images/umix_bpf_schematic.png}
+	\caption{UMIX and BPF schematic (work in progress).}
+	\label{fig:umix-schematic}
+\end{figure}
 
 \subsection{Operating point and bias}
 \placeholder{bias circuit, transistor sizes, currents}
@@ -68,4 +94,5 @@ sure the UMIX never limits the TX $P_\mathrm{1dB}$ (BUD-05).
 	\change{2026-11-12}{integrator}{Requirements v0.1 from design proposal}{Starting point for meeting~2}{UMIX}{proposed}
 	\change{2026-11-17}{integrator}{Requirements v0.1 $\to$ v0.2 (standard table)}{Changeover, see requirements\_changeover.md}{UMIX}{proposed}
 	\change{2026-11-27}{integrator}{Requirements v0.4: TBD $\to$ values (UMIX-04\dots06, -08\dots-13, -15\dots-17, -20, -21); spurious row UMIX-22 added; I8 coupling set to UMIX transformer}{System budget and DAC model, section~\ref{sec:integrator-budget}}{UMIX, DRV, LO}{proposed}
+\change{2026-12-01}{\L{}ukasz Perczy\'nski}{Architecture specified as a double-balanced Gilbert-cell UMIX with transformer BPF load}{Selected implementation; voltage headroom and performance pending simulation}{UMIX}{proposed}
 \end{changelog}
