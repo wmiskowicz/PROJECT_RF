@@ -1,9 +1,18 @@
-"""Command-line interface: ``trxsim budget`` (Phase 2) and ``trxsim sim`` (Phase 3).
+"""Command-line interface (Phases 2, 3 and 5).
 
 ::
 
     trxsim budget [--params file.yaml] [--pin -82] [--code N] [--json out.json] [--reqs file.yaml]
     trxsim sim --mode rx --stim tone --pin -60 --offset 1e6 --probe adc_in --probe lna_out --out out/run1
+    trxsim sweep --x rx.dmix.iip3_vpk --start 0.4 --stop 1.0 --points 7 --y rx.iip3_dbm_mingain [--csv s.csv]
+    trxsim sweep --x pin_dbm --start -80 --stop -30 --points 6 --sim rx_gain_db
+    trxsim tones [--mode rx] --f1 3e6 --f2 4e6
+    trxsim tornado --metric rx.iip3_dbm_mingain [--top 15]
+    trxsim mc [--n 2000] [--dist uniform] [--seed 1]
+    trxsim iface
+    trxsim compare a.yaml [b.yaml] [--changelog out.tex]
+    trxsim export [--measured m.yaml] [--latex out.tex] [--html out.html]
+    trxsim import-csv measured.csv --out set.yaml
 """
 
 from __future__ import annotations
@@ -215,6 +224,155 @@ def cmd_sim(args: argparse.Namespace) -> int:
     return 0
 
 
+# =========================================================================================
+# Phase 5 commands
+# =========================================================================================
+
+def _load(path: str | None) -> Any:
+    return io.load(path) if path else io.load_default()
+
+
+def _write(path: str, text: str) -> None:
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+    print(f"written to {p}")
+
+
+def cmd_sweep(args: argparse.Namespace) -> int:
+    """``trxsim sweep``: analytic (``--y``) or simulated (``--sim``) sweep over one X."""
+    from trxsim.analysis import sweep as asw
+
+    ps = _load(args.params)
+    vals = asw.sweep_points(args.start, args.stop, args.points, "log" if args.log else "lin",
+                            asw.x_is_int(ps, args.x))
+    if args.sim:
+        from trxsim.sim.sweep import sim_sweep
+        res = sim_sweep(ps, args.x, vals, args.sim, pin_dbm=args.pin if args.pin is not None else -60.0,
+                        code=args.code)
+    else:
+        if not args.y:
+            raise ValueError("give at least one --y metric (or --sim measurement)")
+        res = asw.analytic_sweep(ps, args.x, vals, args.y, pin_dbm=args.pin, code=args.code)
+    keys = list(res.y)
+    rows = [[_f(float(x), ".6g")] + [_f(float(res.y[k][i]), ".4g") for k in keys] for i, x in enumerate(res.x)]
+    print(_table([f"{res.x_name} [{res.x_unit}]" if res.x_unit else res.x_name, *keys], rows, "Sweep"))
+    for k, lines in res.limits.items():
+        print(f"limit {k}: " + ", ".join(f"{ln.req_id} {ln.op} {_f(ln.limit, 'g')}" for ln in lines))
+    for e in res.errors:
+        print(f"WARNING: {e}")
+    if args.csv:
+        _write(args.csv, res.to_csv())
+    return 0
+
+
+def cmd_tones(args: argparse.Namespace) -> int:
+    """``trxsim tones``: two-tone product map and collision check (F8)."""
+    from trxsim.analysis import tone_plan as tp
+
+    ps = _load(args.params)
+    plan = (tp.rx_tone_plan(ps, args.f1, args.f2, args.t_meas) if args.mode == "rx"
+            else tp.tx_tone_plan(ps, args.f1, args.f2, args.t_meas))
+    rows = [[p.name, _f(p.f_hz / 1e6, ".6g"), p.kind, p.domain] for p in plan.products]
+    print(_table(["Product", "f [MHz]", "Kind", "Domain"], rows, f"Tone plan ({args.mode.upper()}, bin {plan.bin_hz:g} Hz)"))
+    for fl in plan.flags:
+        print(f"FLAG {fl.kind}: {fl.message}")
+    print("no collisions" if plan.ok else f"{len(plan.flags)} flag(s)")
+    return 0 if plan.ok else 1
+
+
+def cmd_tornado(args: argparse.Namespace) -> int:
+    """``trxsim tornado``: sensitivity of metrics to every parameter (F10)."""
+    from trxsim.analysis.sensitivity import tornado
+
+    rows = tornado(_load(args.params), args.metric)
+    out = [[r.metric, r.param, _f(r.step, ".3g"), _f(r.low, ".4g"), _f(r.high, ".4g"), _f(r.delta, "+.3g")]
+           for r in rows[: args.top]]
+    print(_table(["Metric", "Parameter", "± step", "Low", "High", "Δ"], out, f"Tornado (top {args.top})"))
+    return 0
+
+
+def cmd_mc(args: argparse.Namespace) -> int:
+    """``trxsim mc``: tolerance Monte Carlo and yield (F10)."""
+    from trxsim.analysis import montecarlo
+
+    r = montecarlo.run(_load(args.params), n=args.n, distribution=args.dist, seed=args.seed)
+    print(f"Monte Carlo: {r.n} runs, {r.distribution}, seed {r.seed}, {len(r.varied)} toleranced parameters")
+    rows = [[k, _f(100 * v, ".1f")] for k, v in sorted(r.yield_by_req.items(), key=lambda kv: kv[1])]
+    print(_table(["Requirement", "Yield [%]"], rows, f"Yield (all requirements: {100 * r.yield_all:.1f} %)"))
+    for m in args.metric or []:
+        s = r.samples.get(m)
+        if s is not None:
+            print(f"{m}: mean {np.mean(s):.4g}, std {np.std(s):.3g}, min {np.min(s):.4g}, max {np.max(s):.4g}")
+    return 0
+
+
+def cmd_iface(args: argparse.Namespace) -> int:
+    """``trxsim iface``: interface contract check I1…I10 (F12)."""
+    from trxsim.analysis.interfaces import check_interfaces
+
+    rows = []
+    for r in check_interfaces(_load(args.params)):
+        for i, c in enumerate(r.checks):
+            rows.append([r.iface if i == 0 else "", f"{r.driver} → {r.receiver}" if i == 0 else "",
+                         c.status.upper() if c.status == "warn" else c.status, c.message])
+    print(_table(["I/F", "Driver → receiver", "Status", "Check"], rows, "Interface contracts (warnings only)"))
+    return 0
+
+
+def cmd_compare(args: argparse.Namespace) -> int:
+    """``trxsim compare A B``: parameter diff, requirement changes and ``\\change{}`` lines (F9)."""
+    from trxsim.report.latex_export import changelog
+
+    a, b = io.load(args.a), io.load(args.b) if args.b else io.load_default()
+    d = io.diff(a, b)
+    print(_table(["Path", "A", "B"], [[p, str(x), str(y)] for p, x, y in d], f"Differences ({len(d)})"))
+    ra = {r.id: r for r in evaluate(a, compute_budget(a))}
+    rb = {r.id: r for r in evaluate(b, compute_budget(b))}
+    rows = [[k, _f(ra[k].value, ".4g"), _f(rb[k].value, ".4g"), ra[k].status, rb[k].status]
+            for k in ra if (ra[k].status != rb[k].status or ra[k].value != rb[k].value)]
+    print(_table(["Requirement", "A", "B", "Status A", "Status B"], rows, "Requirement changes"))
+    text = changelog(d, date=args.date, reason=args.reason or "")
+    print(text)
+    if args.changelog:
+        _write(args.changelog, text)
+    return 0
+
+
+def cmd_export(args: argparse.Namespace) -> int:
+    """``trxsim export``: LaTeX tables and/or the HTML report (F11)."""
+    from trxsim.report import html_report, latex_export as lx
+
+    ps = _load(args.params)
+    meas = io.load(args.measured) if args.measured else None
+    res = compute_budget(ps)
+    rr = evaluate(ps, res)
+    if not (args.latex or args.html):
+        raise ValueError("give --latex and/or --html")
+    if args.latex:
+        parts = ["% trxsim " + __version__ + " export", "% --- Budget and results", lx.budget_results_table(ps, meas),
+                 "% --- Requirements", lx.requirements_rows(rr), "% --- RX noise (max gain)",
+                 lx.noise_table(res.rx.noise_maxgain), "% --- RX IIP3 (min gain)", lx.iip3_table(res.rx.linearity_mingain),
+                 "% --- RX level plan", lx.level_plan_table(res.rx.level_plan), "% --- TX levels",
+                 lx.tx_level_table(res.tx)]
+        _write(args.latex, "\n".join(parts))
+    if args.html:
+        p = html_report.write(args.html, meas or ps)
+        print(f"written to {p}")
+    return 0
+
+
+def cmd_import_csv(args: argparse.Namespace) -> int:
+    """``trxsim import-csv``: measured block values from a CSV into a parameter YAML."""
+    ps = _load(args.params)
+    new, msgs = io.import_measured_csv(ps, Path(args.csv), set_source=not args.keep_source)
+    for m in msgs:
+        print(m)
+    io.save(new, args.out)
+    print(f"written to {args.out}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Argument parser with the sub-commands."""
     ap = argparse.ArgumentParser(prog="trxsim", description="6 GHz Wi-Fi TRX system model")
@@ -249,6 +407,73 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--probe", action="append", help="node or I1..I10 (repeatable; default all)")
     m.add_argument("--out", default="out/run1", help="output folder")
     m.set_defaults(func=cmd_sim)
+
+    def params(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--params", help="parameter YAML (default: bundled LaTeX v0.4 preset)")
+
+    s = sub.add_parser("sweep", help="sweep one X (parameter path, pin_dbm or vga_code)")
+    params(s)
+    s.add_argument("--x", required=True, help="pin_dbm, vga_code or a parameter path (rx.dmix.iip3_vpk)")
+    s.add_argument("--start", type=float, required=True)
+    s.add_argument("--stop", type=float, required=True)
+    s.add_argument("--points", type=int, default=11)
+    s.add_argument("--log", action="store_true", help="logarithmic spacing")
+    s.add_argument("--y", action="append", help="analytic metric (repeatable), e.g. rx.iip3_dbm_mingain")
+    s.add_argument("--sim", action="append", help="simulated measurement (repeatable): rx_gain_db, rx_im3_dbc, "
+                                                  "rx_nf_db, tx_pout_dbm, tx_evm_pct")
+    s.add_argument("--pin", type=float, help="operating Pin [dBm]")
+    s.add_argument("--code", type=int, help="force the VGA code")
+    s.add_argument("--csv", help="write the result as CSV")
+    s.set_defaults(func=cmd_sweep)
+
+    t = sub.add_parser("tones", help="two-tone product map and collision check")
+    params(t)
+    t.add_argument("--mode", choices=["rx", "tx"], default="rx")
+    t.add_argument("--f1", type=float, default=3.0e6, help="Δ1 (RX offset) or f1 (TX BB) [Hz]")
+    t.add_argument("--f2", type=float, default=4.0e6, help="Δ2 or f2 [Hz]")
+    t.add_argument("--t-meas", type=float, dest="t_meas", help="measurement window [s] (sets the bin)")
+    t.set_defaults(func=cmd_tones)
+
+    o = sub.add_parser("tornado", help="sensitivity of metrics to the parameters")
+    params(o)
+    o.add_argument("--metric", action="append", required=True, help="metric key (repeatable)")
+    o.add_argument("--top", type=int, default=15)
+    o.set_defaults(func=cmd_tornado)
+
+    c = sub.add_parser("mc", help="tolerance Monte Carlo and yield")
+    params(c)
+    c.add_argument("--n", type=int, default=2000)
+    c.add_argument("--dist", choices=["uniform", "gauss"], default="uniform")
+    c.add_argument("--seed", type=int, default=1)
+    c.add_argument("--metric", action="append", help="also print the statistics of this metric")
+    c.set_defaults(func=cmd_mc)
+
+    f = sub.add_parser("iface", help="interface contract check I1…I10")
+    params(f)
+    f.set_defaults(func=cmd_iface)
+
+    d = sub.add_parser("compare", help="diff two parameter sets and generate \\change{} lines")
+    d.add_argument("a", help="parameter YAML A")
+    d.add_argument("b", nargs="?", help="parameter YAML B (default: the bundled preset)")
+    d.add_argument("--date", help="date for \\change{} (default today)")
+    d.add_argument("--reason", help="reason text for \\change{}")
+    d.add_argument("--changelog", help="write the \\change{} lines to this file")
+    d.set_defaults(func=cmd_compare)
+
+    e = sub.add_parser("export", help="LaTeX tables and/or HTML report")
+    params(e)
+    e.add_argument("--measured", help="parameter YAML with measured values (design column)")
+    e.add_argument("--latex", help="write the LaTeX tables to this .tex file")
+    e.add_argument("--html", help="write the HTML report to this file")
+    e.set_defaults(func=cmd_export)
+
+    i = sub.add_parser("import-csv", help="measured block values from CSV (path,value[,unit])")
+    params(i)
+    i.add_argument("csv", help="CSV file")
+    i.add_argument("--out", required=True, help="output parameter YAML")
+    i.add_argument("--keep-source", action="store_true", dest="keep_source",
+                   help="do not switch the blocks to source=measured")
+    i.set_defaults(func=cmd_import_csv)
     return ap
 
 

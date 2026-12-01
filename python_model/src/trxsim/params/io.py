@@ -185,3 +185,64 @@ def diff(a: ParamSet, b: ParamSet) -> list[tuple[str, Any, Any]]:
         if va != vb and not (va in (None, {}) and vb in (None, {})):
             out.append((key, va, vb))
     return out
+
+
+# --- CSV import of measured values (Phase 5) ----------------------------------------------
+
+def import_measured_csv(ps: ParamSet, source: str | Path, set_source: bool = True) -> tuple[ParamSet, list[str]]:
+    """Read measured block values from a CSV and return ``(new_set, messages)``.
+
+    Rows are ``path,value[,unit]`` (a header row and ``#`` comments are skipped). ``path`` is a
+    block field (``rx.lna.gain_db``) or its measured entry (``rx.lna.measured.gain_db``); the
+    value goes into the block's ``measured`` dict. ``;`` as the separator and a decimal comma
+    (``14,2``) are accepted (Excel with a Polish locale). When a unit is given it must equal
+    the field unit, otherwise the row is skipped. With ``set_source`` every block that
+    received a value is switched to ``source = "measured"``. Bad rows are reported in the
+    messages and skipped; the input set is not changed.
+    """
+    import csv
+    import io as _io
+
+    from trxsim.params import paths
+
+    text = Path(source).read_text(encoding="utf-8-sig") if not str(source).lstrip().count("\n") and Path(source).exists() \
+        else str(source)
+    lines = [ln for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+    if not lines:
+        return ps.model_copy(deep=True), ["no data rows"]
+    delim = ";" if (";" in lines[0] and "," not in lines[0].split(";")[0]) else ","
+    out, msgs, touched = ps.model_copy(deep=True), [], set()
+    for n, row in enumerate(csv.reader(_io.StringIO("\n".join(lines)), delimiter=delim), start=1):
+        row = [c.strip() for c in row]
+        if len(row) < 2 or not row[0]:
+            msgs.append(f"row {n}: expected path,value[,unit]")
+            continue
+        path, sval = row[0], row[1].replace(",", ".") if delim == ";" else row[1]
+        if n == 1 and path.lower() in ("path", "parameter", "name"):
+            continue
+        meas_path = path if ".measured." in path else (path.rsplit(".", 1)[0] + ".measured." + path.rsplit(".", 1)[-1]
+                                                       if "." in path else path)
+        try:
+            value = float(sval)
+        except ValueError:
+            msgs.append(f"row {n}: {path}: value {row[1]!r} is not a number")
+            continue
+        try:
+            unit = paths.meta(meas_path).get("unit", "")
+        except (KeyError, AttributeError) as e:
+            msgs.append(f"row {n}: unknown parameter {path!r} ({e})")
+            continue
+        if len(row) > 2 and row[2] and row[2].replace(" ", "") != unit.replace(" ", ""):
+            msgs.append(f"row {n}: {path}: unit {row[2]!r} does not match the field unit {unit!r}")
+            continue
+        try:
+            out = paths.set_value(out, meas_path, value)
+        except (KeyError, ValueError) as e:
+            msgs.append(f"row {n}: {path}: {e}")
+            continue
+        touched.add(meas_path.split(".measured.")[0])
+    if set_source:
+        for blk in sorted(touched):
+            out = paths.set_value(out, f"{blk}.source", "measured")
+    msgs.insert(0, f"imported values for {len(touched)} block(s): {', '.join(sorted(touched)) or '-'}")
+    return out, msgs
