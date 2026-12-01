@@ -50,7 +50,9 @@ class Signal:
     """A sampled waveform at one node.
 
     ``data`` is float64: the differential voltage [V] (the 50 Ω SE voltage at ``tx_out``),
-    or ADC codes when ``unit == "code"``. Sample ``i`` is at ``t0 + i/fs``.
+    or ADC codes when ``unit == "code"``. Sample ``i`` is at ``t0 + i/fs``. Each signal
+    holds the **whole record** (``t_settle + t_meas``, ``t0 = 0``); measure only the last
+    ``meta["t_meas_s"]`` (``measure.window``, ``measure.spectrum``).
     """
 
     data: np.ndarray
@@ -78,6 +80,13 @@ class SimResult:
     ``meta`` holds at least: ``mode`` ("rx"/"tx"), ``snapped`` (dict of snapped stimulus
     frequencies [Hz]), ``vga_code`` (RX), ``run_time_s``, ``seed``, ``t_settle_s``,
     ``t_meas_s``, and ``warnings`` (list of str).
+
+    ``snapped`` keys: always ``f_lo_hz``; RX adds ``offset_hz`` and, by stimulus kind,
+    ``offset2_hz`` (two_tone) or ``blocker_offset_hz`` (tone_plus_blocker), all offsets from
+    the LO; TX adds ``f_bb_hz`` and ``f2_bb_hz``. Also: ``f_lo_hz`` at top level and
+    ``adc_lsb_v`` (RX). Modulated runs: ``ref_bb`` (complex reference envelope at
+    ``ref_fs_hz``) and ``ref`` (dict with ``"symbols"``); EVM is computed on request with
+    ``measure.tx_evm`` (no ``evm_pct`` / ``constellation`` keys).
     """
 
     signals: dict[str, Signal] = field(default_factory=dict)
