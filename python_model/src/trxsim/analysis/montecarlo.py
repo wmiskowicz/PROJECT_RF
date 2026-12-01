@@ -13,7 +13,7 @@ nominal of the draw.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Callable, Literal
 
 import numpy as np
 
@@ -64,11 +64,15 @@ def run(
     distribution: Literal["uniform", "gauss"] = "uniform",
     seed: int = 1,
     reqs: list[Requirement] | None = None,
+    progress: Callable[[int, int], None] | None = None,
+    cancel: Callable[[], bool] | None = None,
 ) -> MonteCarloResult:
     """N analytic budgets with the toleranced parameters drawn at random (seeded).
 
     Returns the distribution of every scalar metric and the yield per requirement
     (fraction of runs with status ``met``) and for all requirements together.
+    ``progress(done, n)`` is called every 50 runs; ``cancel()`` stops early (the result
+    then holds the runs done so far, ``n`` = their number).
     """
     rng = np.random.default_rng(seed)
     pairs = tolerance_pairs(ps)
@@ -83,6 +87,7 @@ def run(
     data: dict[str, list[float]] = {}
     met = {r.id: 0 for r in reqs}
     all_met = 0
+    done = 0
     for k in range(n):  # loop over Monte Carlo runs (allowed, PLAN.md §0 rule 5)
         psk = ps.model_copy(deep=True)
         for j, p in enumerate(pairs):
@@ -100,9 +105,14 @@ def run(
             else:
                 ok = False
         all_met += ok
+        done = k + 1
+        if progress is not None and (done % 50 == 0 or done == n):
+            progress(done, n)
+        if cancel is not None and cancel():
+            break
     return MonteCarloResult(
-        n=n, seed=seed, distribution=distribution, varied=tuple(pairs),
+        n=done, seed=seed, distribution=distribution, varied=tuple(pairs),
         samples={k: np.asarray(v) for k, v in data.items()},
-        yield_by_req={k: v / n for k, v in met.items()},
-        yield_all=all_met / n,
+        yield_by_req={k: v / max(done, 1) for k, v in met.items()},
+        yield_all=all_met / max(done, 1),
     )

@@ -64,3 +64,39 @@ class SimWorker(QThread):
             self.cancelled.emit()
             return
         self.succeeded.emit(res)
+
+
+class TaskWorker(QThread):
+    """Runs ``fn(progress, cancel)`` off the GUI thread (sweeps, Monte Carlo, sensitivity).
+
+    ``fn`` receives ``progress(done, total)`` and ``cancel() -> bool``; its return value is
+    emitted with ``succeeded``. Exceptions are reported through ``failed``.
+    """
+
+    progress = Signal(int, int)
+    succeeded = Signal(object)
+    cancelled = Signal()
+    failed = Signal(str)
+
+    def __init__(self, fn, parent=None) -> None:  # noqa: ANN001
+        super().__init__(parent)
+        self.fn = fn
+        self._cancel = threading.Event()
+
+    def cancel(self) -> None:
+        """Ask the task to stop at its next check."""
+        self._cancel.set()
+
+    def is_cancelled(self) -> bool:
+        """True after :meth:`cancel`."""
+        return self._cancel.is_set()
+
+    def run(self) -> None:  # noqa: D401 - QThread entry point
+        try:
+            res = self.fn(lambda d, t: self.progress.emit(int(d), int(t)), self._cancel.is_set)
+        except Exception as err:  # noqa: BLE001
+            self.failed.emit(f"{type(err).__name__}: {err}\n{traceback.format_exc()}")
+            return
+        if self._cancel.is_set():
+            self.cancelled.emit()
+        self.succeeded.emit(res)

@@ -126,6 +126,11 @@ class EngSpinBox(QAbstractSpinBox):
         """The unit string given at construction."""
         return self._unit
 
+    def setUnit(self, unit: str) -> None:  # noqa: N802 - Qt naming
+        """Change the display unit (sweep X changes)."""
+        self._unit = unit
+        self._refresh_text()
+
     def text_for(self, v: float) -> str:
         """Display text of a value."""
         if split_unit(self._unit) is not None:

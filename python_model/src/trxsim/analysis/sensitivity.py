@@ -37,6 +37,8 @@ def tornado(
     metrics: list[str],
     params: Iterable[str] | None = None,
     evaluate: Callable[[ParamSet], dict[str, float]] | None = None,
+    progress: Callable[[int, int], None] | None = None,
+    cancel: Callable[[], bool] | None = None,
 ) -> list[TornadoRow]:
     """Central finite difference of each metric on each parameter.
 
@@ -46,7 +48,11 @@ def tornado(
     ev = evaluate or (lambda p: compute_budget(p).metrics())
     params = default_params(ps) if params is None else list(params)
     rows: list[TornadoRow] = []
-    for path in params:
+    for i, path in enumerate(params):
+        if progress is not None:
+            progress(i, len(params))
+        if cancel is not None and cancel():
+            break
         v = float(paths.get(ps, path))
         unit = paths.meta(path).get("unit", "")
         step = 0.1 if unit in DB_UNITS else 0.01 * abs(v)

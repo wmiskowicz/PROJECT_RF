@@ -30,8 +30,10 @@ def _bud02b(w):
 def test_startup_state(win):
     assert not win.dirty and win.budget is not None and len(win.req_results) > 50
     assert win.windowTitle().endswith("(default)")
-    assert not any(a.isEnabled() for a in win.phase5)  # Compare / Sweep / MC / Export disabled
-    assert not win.tabs.isTabEnabled(win.tabs.indexOf(win.tabs.widget(5)))  # Sweeps placeholder
+    # Phase 5 entries are live: Compare / Sweep / MC / Export and the Sweeps / Tone plan tabs
+    assert all(a.isEnabled() for a in (win.act_compare, win.act_sweep, win.act_mc, win.act_latex, win.act_html))
+    assert win.tabs.isTabEnabled(win.tabs.indexOf(win.sweep_tab))
+    assert win.tabs.isTabEnabled(win.tabs.indexOf(win.tone_tab))
 
 
 def test_edit_dmix_iip3_changes_bud02_after_debounce(win):

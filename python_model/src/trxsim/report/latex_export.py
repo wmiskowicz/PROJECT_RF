@@ -227,6 +227,22 @@ def all_budget(ps: ParamSet) -> ParamSet:
     return out
 
 
+def full_export(ps: ParamSet, ps_measured: ParamSet | None = None, version: str = "") -> str:
+    """All tables in one ``.tex`` snippet: budget and results, ``\\req`` rows, RX noise (max
+    gain), RX IIP3 (min gain), RX level plan, TX levels. ``ps_measured`` fills the *design*
+    column and the requirement rows (default ``ps``)."""
+    design = ps_measured if ps_measured is not None else ps
+    res = compute_budget(design)
+    parts = [f"% trxsim {version} export".replace("  ", " "),
+             "% --- Budget and results (integrator.tex placeholder)", budget_results_table(ps, ps_measured),
+             "% --- Requirements", requirements_rows(evaluate(design, res)),
+             "% --- RX noise (max gain)", noise_table(res.rx.noise_maxgain),
+             "% --- RX IIP3 (min gain)", iip3_table(res.rx.linearity_mingain),
+             "% --- RX level plan", level_plan_table(res.rx.level_plan),
+             "% --- TX levels", tx_level_table(res.tx)]
+    return "\n".join(parts)
+
+
 def budget_results_table(
     ps_budget: ParamSet,
     ps_measured: ParamSet | None = None,

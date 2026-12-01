@@ -345,17 +345,10 @@ def cmd_export(args: argparse.Namespace) -> int:
 
     ps = _load(args.params)
     meas = io.load(args.measured) if args.measured else None
-    res = compute_budget(ps)
-    rr = evaluate(ps, res)
     if not (args.latex or args.html):
         raise ValueError("give --latex and/or --html")
     if args.latex:
-        parts = ["% trxsim " + __version__ + " export", "% --- Budget and results", lx.budget_results_table(ps, meas),
-                 "% --- Requirements", lx.requirements_rows(rr), "% --- RX noise (max gain)",
-                 lx.noise_table(res.rx.noise_maxgain), "% --- RX IIP3 (min gain)", lx.iip3_table(res.rx.linearity_mingain),
-                 "% --- RX level plan", lx.level_plan_table(res.rx.level_plan), "% --- TX levels",
-                 lx.tx_level_table(res.tx)]
-        _write(args.latex, "\n".join(parts))
+        _write(args.latex, lx.full_export(ps, meas, __version__))
     if args.html:
         p = html_report.write(args.html, meas or ps)
         print(f"written to {p}")

@@ -8,14 +8,17 @@ from pathlib import Path
 from PySide6.QtCore import QSettings, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QCloseEvent
 from PySide6.QtWidgets import (
-    QComboBox, QDockWidget, QDoubleSpinBox, QFileDialog, QLabel, QMainWindow, QMessageBox,
-    QPlainTextEdit, QProgressDialog, QSpinBox, QSplitter, QTabWidget, QToolBar, QWidget,
+    QApplication, QComboBox, QDockWidget, QDoubleSpinBox, QFileDialog, QLabel, QMainWindow, QMenu,
+    QMessageBox, QPlainTextEdit, QProgressDialog, QSpinBox, QSplitter, QTabWidget, QToolBar, QToolButton,
+    QWidget,
 )
 
 from trxsim.analysis import compute_budget, evaluate, load_requirements
 from trxsim.analysis.results import BudgetResults, ReqResult
 from trxsim.gui.budget_view import LevelPlanTab, RequirementsTab, RxBudgetTab, TxBudgetTab
 from trxsim.gui.dialogs import SimDialog
+from trxsim.gui.phase5 import CompareDialog, InterfaceDialog, MonteCarloDialog, SensitivityDialog, TonePlanView
+from trxsim.gui.sweep_view import SweepView
 from trxsim.gui.form_model import BLOCK_TITLES, get_by_path
 from trxsim.gui.property_panel import PropertyPanel
 from trxsim.gui.schematic import SchematicView, badges_for
@@ -28,7 +31,6 @@ from trxsim.params.schema import BLOCK_PATHS, ParamSet
 from trxsim.sim.signal import RxStimulus, SimResult, TxStimulus
 
 MAX_RECENT = 8
-PHASE5_TIP = "Planned for Phase 5"
 
 
 class MainWindow(QMainWindow):
@@ -85,10 +87,13 @@ class MainWindow(QMainWindow):
         for w, name in ((self.req_tab, "Requirements"), (self.rx_tab, "RX budget"), (self.tx_tab, "TX budget"),
                         (self.level_tab, "Level plan"), (self.wave_tab, "Waveforms")):
             self.tabs.addTab(w, name)
-        for name in ("Sweeps", "Tone plan"):  # Phase 5
-            idx = self.tabs.addTab(QWidget(), name)
-            self.tabs.setTabEnabled(idx, False)
-            self.tabs.setTabToolTip(idx, PHASE5_TIP)
+        provider = lambda: (self.ps, self.pin_dbm)  # noqa: E731
+        self.sweep_tab = SweepView(provider)
+        self.tone_tab = TonePlanView(provider)
+        self.tabs.addTab(self.sweep_tab, "Sweeps")
+        self.tabs.addTab(self.tone_tab, "Tone plan")
+        self.tone_tab.useForSimulation.connect(self.use_tone_pair)
+        self._dialogs: list[QWidget] = []
         self.tabs.addTab(self.log_view, "Log")
 
         split = QSplitter(Qt.Orientation.Vertical)
@@ -126,26 +131,39 @@ class MainWindow(QMainWindow):
         self.act_reset = QAction("Reset to LaTeX", self, triggered=self.reset_to_defaults)
         self.act_quit = QAction("Quit", self, shortcut="Ctrl+Q", triggered=self.close)
         self.act_sim = QAction("▶ Simulate...", self, shortcut="F5", triggered=self.simulate_dialog)
-        self.phase5: list[QAction] = []
-        for text in ("Compare...", "Sweep...", "Monte Carlo...", "Export..."):
-            a = QAction(text, self)
-            a.setEnabled(False)
-            a.setToolTip(PHASE5_TIP)
-            self.phase5.append(a)
+        self.act_compare = QAction("Compare...", self, triggered=self.compare_dialog)
+        self.act_sweep = QAction("Sweep...", self, triggered=lambda: self.tabs.setCurrentWidget(self.sweep_tab))
+        self.act_mc = QAction("Monte Carlo...", self, triggered=self.monte_carlo_dialog)
+        self.act_sens = QAction("Sensitivity (tornado)...", self, triggered=self.sensitivity_dialog)
+        self.act_iface = QAction("Interface check...", self, triggered=self.interface_dialog)
+        self.act_tones = QAction("Tone plan", self, triggered=lambda: self.tabs.setCurrentWidget(self.tone_tab))
+        self.act_latex = QAction("LaTeX tables...", self, triggered=lambda: self.export_latex())
+        self.act_html = QAction("HTML report...", self, triggered=lambda: self.export_html())
+        self.act_copy_req = QAction("Copy \\req rows", self, triggered=self.copy_req_rows)
+        self.act_import = QAction("Import measured CSV...", self, triggered=lambda: self.import_csv())
+        self.export_menu = QMenu("Export", self)
+        for a in (self.act_latex, self.act_html, self.act_copy_req):
+            self.export_menu.addAction(a)
 
         fm = self.menuBar().addMenu("&File")
         for a in (self.act_open, self.act_save, self.act_save_as, self.act_reset):
             fm.addAction(a)
         self.recent_menu = fm.addMenu("Recent files")
         fm.addSeparator()
+        fm.addAction(self.act_import)
+        fm.addMenu(self.export_menu)
+        fm.addSeparator()
         fm.addAction(self.act_quit)
         self._rebuild_recent()
+        tm = self.menuBar().addMenu("&Tools")
+        for a in (self.act_compare, self.act_sweep, self.act_tones, self.act_mc, self.act_sens, self.act_iface):
+            tm.addAction(a)
 
         tb = QToolBar("Main")
         tb.setObjectName("main_toolbar")
         tb.setMovable(False)
         self.addToolBar(tb)
-        for a in (self.act_open, self.act_save, self.act_save_as, self.act_reset, self.phase5[0]):
+        for a in (self.act_open, self.act_save, self.act_save_as, self.act_reset, self.act_compare):
             tb.addAction(a)
         tb.addSeparator()
         tb.addWidget(QLabel(" Mode: "))
@@ -181,8 +199,13 @@ class MainWindow(QMainWindow):
         self._sync_vga_controls()
         tb.addSeparator()
         tb.addAction(self.act_sim)
-        for a in self.phase5[1:]:
-            tb.addAction(a)
+        tb.addAction(self.act_sweep)
+        tb.addAction(self.act_mc)
+        exp_btn = QToolButton()
+        exp_btn.setText("Export...")
+        exp_btn.setMenu(self.export_menu)
+        exp_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        tb.addWidget(exp_btn)
 
     # ====================================================================================
     # Parameter edits and recompute
@@ -209,6 +232,7 @@ class MainWindow(QMainWindow):
         self.level_tab.set_data(res)
         self.panel.set_requirements(self.reqs, reqs)
         self._update_schematic()
+        self.tone_tab.update_plan()
         self.conv_label.setText(f"NF convention: {self.ps.system.noise_convention}")
         self.agc_label.setText(f"  code {res.rx.code}")
         for w in res.warnings:
@@ -499,6 +523,100 @@ class MainWindow(QMainWindow):
         if error:
             QMessageBox.critical(self, "Simulation failed", msg)
         self.simulationFinished.emit(None)
+
+    # ====================================================================================
+    # Phase 5: compare, Monte Carlo, sensitivity, interfaces, export, CSV import, tone plan
+    # ====================================================================================
+    def _show(self, dlg: QWidget) -> QWidget:
+        self._dialogs = [d for d in self._dialogs if d.isVisible()] + [dlg]
+        dlg.show()
+        return dlg
+
+    def compare_dialog(self) -> CompareDialog:
+        """Tools > Compare: current set vs. the defaults or a file."""
+        return self._show(CompareDialog(self.ps, self))  # type: ignore[return-value]
+
+    def monte_carlo_dialog(self) -> MonteCarloDialog:
+        """Tools > Monte Carlo (on a copy of the current set)."""
+        return self._show(MonteCarloDialog(self.ps, self))  # type: ignore[return-value]
+
+    def sensitivity_dialog(self) -> SensitivityDialog:
+        """Tools > Sensitivity (tornado)."""
+        return self._show(SensitivityDialog(self.ps, self))  # type: ignore[return-value]
+
+    def interface_dialog(self) -> InterfaceDialog:
+        """Tools > Interface check."""
+        return self._show(InterfaceDialog(self.ps, self))  # type: ignore[return-value]
+
+    def _save_name(self, title: str, default: str, filt: str) -> str:
+        start = self.settings.value("last_dir", "", type=str)
+        path, _ = QFileDialog.getSaveFileName(self, title, str(Path(start) / default) if start else default, filt)
+        return path
+
+    def export_latex(self, path: str | Path | None = None) -> Path | None:
+        """Export > LaTeX tables (budget and results, \\req rows, cascades)."""
+        from trxsim import __version__
+        from trxsim.report.latex_export import full_export
+        path = path or self._save_name("Export LaTeX tables", "trxsim_tables.tex", "LaTeX (*.tex)")
+        if not path:
+            return None
+        p = Path(path)
+        p.write_text(full_export(self.ps, None, __version__), encoding="utf-8")
+        self.log(f"LaTeX tables written to {p}")
+        return p
+
+    def export_html(self, path: str | Path | None = None) -> Path | None:
+        """Export > HTML report (with the spectra of the last simulation)."""
+        from trxsim.report import html_report
+        path = path or self._save_name("Export HTML report", "trxsim_report.html", "HTML (*.html)")
+        if not path:
+            return None
+        last = self.last_result
+        sims = [last] if last is not None and not last.meta.get("fake") else []
+        p = html_report.write(path, self.ps, sims=sims)
+        self.log(f"HTML report written to {p}")
+        return p
+
+    def copy_req_rows(self) -> str:
+        """Export > Copy \\req rows to the clipboard."""
+        from trxsim.report.latex_export import requirements_rows
+        text = requirements_rows(self.req_results)
+        QApplication.clipboard().setText(text)
+        self.statusBar().showMessage(f"{len(self.req_results)} \\req rows copied", 5000)
+        return text
+
+    def import_csv(self, path: str | Path | None = None) -> list[str]:
+        """File > Import measured CSV (``path,value[,unit]``) into the current set."""
+        if path is None:
+            start = self.settings.value("last_dir", "", type=str)
+            path, _ = QFileDialog.getOpenFileName(self, "Import measured values", start, "CSV (*.csv *.txt)")
+            if not path:
+                return []
+        try:
+            new, msgs = io.import_measured_csv(self.ps, Path(path))
+        except OSError as err:
+            self._error("Cannot import CSV", str(err))
+            return []
+        self.ps = new
+        self.panel.set_paramset(new)
+        self.on_params_changed()
+        self.recompute()
+        for m in msgs:
+            self.log(f"CSV import: {m}")
+        self.statusBar().showMessage(msgs[0], 8000)
+        return msgs
+
+    def use_tone_pair(self, mode: str, f1: float, f2: float) -> None:
+        """Tone plan > Use for simulation: store a two-tone stimulus with these frequencies."""
+        if mode == "rx":
+            self.stims["rx"] = self.stims["rx"].model_copy(update={"kind": "two_tone", "offset_hz": f1, "offset2_hz": f2})
+        else:
+            self.stims["tx"] = self.stims["tx"].model_copy(update={"kind": "two_tone", "f_bb_hz": f1, "f2_bb_hz": f2})
+        self._save_stims()
+        self.set_mode(mode)
+        msg = f"{mode.upper()} two-tone stimulus set: {f1 / 1e6:g} / {f2 / 1e6:g} MHz (Simulate... to run)"
+        self.log(msg)
+        self.statusBar().showMessage(msg, 8000)
 
     # ====================================================================================
     # Misc
