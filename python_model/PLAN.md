@@ -674,7 +674,7 @@ set):
 
 ### 8.5 Measurements (`measure.py`)
 
-- `spectrum(sig, window="rect"|"bh4", unit="dBV"|"dBm50")`: single-sided amplitude
+- `spectrum(sig, t_meas_s, window_kind="rect"|"bh4", unit="dBV"|"dBm50"|"lin") -> Spectrum(f_hz, value, rbw_hz, unit)` (last `t_meas_s` of the record only): single-sided amplitude
   spectrum scaled so that a tone of amplitude A reads A (dBV pk) or the power into 50 Ω
   (dBm). Also return the RBW.
 - `tone_amp(sig, f)`: the complex FFT bin at a snapped frequency.
@@ -764,13 +764,23 @@ All from the LaTeX documentation, with the default preset:
 | PAE | 40 mW / 350 mW = 11.4 % [±0.1] |
 
 Simulation vs. analytic (`test_sim_vs_analytic.py`, noise off unless stated):
-- RX tone gain `rx_in → adc_in` at −60 dBm, Δ = 1 MHz, code 20: equal to the analytic
-  gain [±0.2 dB] (the LPF loss at 1 MHz ≈ 0).
+- RX tone gain `rx_in → adc_in` at −70 dBm, Δ = 1 MHz, code 20: equal to the analytic
+  gain [±0.2 dB] (the LPF loss at 1 MHz ≈ 0). At −60 dBm: analytic gain + the VGA cubic
+  describing function (−0.44 dB, VGA output 0.355 V pk vs. OIP3 1.6 V) [±0.1 dB].
+  *(Owner decision 2026-12-01: the −60 dBm point is in VGA compression.)*
 - RX two-tone IIP3 at code 0, Δ = 3/4 MHz: analytic [±1 dB].
+- RX two-tone IIP2 (DMIX, LO leak at 0° and 180°): analytic §7.3 effective IIP2 [±0.2 dB].
 - RX `nf_sim` `ssb_folded`, max gain: analytic [±0.5 dB] (white noise only, 3 seeds averaged).
-- TX Pout at the nominal level: +16 dBm [±0.2]. The unwanted sideband is within 0.5 dB of
-  the wanted one. LO feedthrough at −30 dBc [±1].
-- TX compression sweep: chain OP1dB within ±1 dB of the analytic value.
+- TX Pout at the nominal level, ideal I/Q (one sideband, `simulate_tx(quadrature=True)`):
+  +16 dBm [±0.2]. With the real mixer of §2 (`run_tx`): the stage-model prediction for two
+  sidebands (UMIX CW cubic, DRV two-tone cubic, PA Rapp on the two-tone envelope; 15.56 dBm
+  with the preset) [±0.1]. The unwanted sideband is within 0.5 dB of the wanted one. LO
+  feedthrough at −30 dBc [±1]. *(Owner decision 2026-12-01: the analytic engine assumes one
+  CW tone per stage; the real mixer loads DRV/PA with two sidebands.)*
+- TX compression sweep, ideal I/Q, `pa.model = "cubic"`: chain OP1dB within ±1 dB of the
+  analytic value. With the default Rapp PA: the sweep equals the product of the stage
+  curves [±0.1 dB] and the analytic `1/A² = Σ1/A_i²` value is conservative (sim ≈ +1.2 dB).
+  *(Owner decision 2026-12-01: the cascade formula is exact only for cubic stages.)*
 - Runtime: a single-tone RX run with the defaults takes < 2 s on a laptop (mark the test
   `@pytest.mark.slow`).
 
@@ -998,6 +1008,23 @@ noise convention. Closing with unsaved changes asks Save / Discard / Cancel.
 - The RX noise is white (+ optional 1/f). Noise folding from LO harmonics is not in the
   analytic engine.
 - PAE uses a fixed DC current (class-A style). It does not track the output level.
+- The analytic TX cascade assumes one CW tone per stage. The real (non-I/Q) up-mixer puts
+  two equal sidebands through DRV and PA, so the simulated Pout is ≈0.44 dB lower and the
+  per-sideband OP1dB ≈2.3–3 dB lower than the analytic values (BUD-06 margin ≈0.06 dB;
+  SYS-08/BUD-05 ignore this loading).
+- RF bandpass sections are bilinear designs at fs_rf/f0 = 8 with band-edge prewarp: exact
+  in band, but ≈1.6 dB (12 GHz) and ≈5.6 dB (18 GHz) more attenuation per section than the
+  analog RLC, so simulated TX harmonics are too low.
+- The Rapp PA acts on the envelope: it makes no odd harmonics (HD3 …); HD2 only from the
+  explicit `a2·x²` term.
+- `lo.harmonic_dbc` (LO-15) is not used by the simulator; the square-ish LO harmonics come
+  from the tanh shape, truncated below fs_rf/2 (node waveform normalised to peak 1).
+- The ADC keeps codes only (`adc_out`, unit "code"); volts are `codes × meta["adc_lsb_v"]`
+  (`measure.volts`). Its noise is added after the fs_bb → fs_adc decimation with density
+  `sqrt(vn² − q²)`, so thermal + quantisation noise equals `vn_nv_rthz`.
+- The DMIX LO leak passes through the mixer cubic and adds an IM2 term that dominates the
+  mismatch IIP2 with the preset (31.8 dBm at 0°, 24.2 dBm at 180°); included in the
+  analytic IIP2 (§7.3).
 
 ---
 

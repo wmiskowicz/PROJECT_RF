@@ -286,6 +286,9 @@ def test_dmix_lo_leak_lowers_effective_iip2(phase_deg: float) -> None:
                                   / g_lna, ps.system.z0_ohm))
     assert iip2 == pytest.approx(expected, abs=0.2)
     assert expected == pytest.approx(31.8 if phase_deg == 0.0 else 24.2, abs=0.1)
+    # The analytic engine (BUD-04) uses the same formula (owner decision 2026-12-01).
+    from trxsim.analysis.rx_cascade import rx_linearity
+    assert rx_linearity(ps, 0).iip2_dbm == pytest.approx(expected, abs=1e-6)
 
 
 def test_dmix_lo_leak_self_mixing_dc() -> None:
