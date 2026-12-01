@@ -511,7 +511,12 @@ Cascade (coherent worst case): `1/IIP3_mW = Σ 1/IIP3_i,mW`. Do the same for IP1
 the LNA `ip1db_dbm`, the DMIX `iip3_vpk·10^(−9.64/20)` (when no P1dB is given, derive
 `IP1dB = IIP3 − 9.64 dB`), the VGA `op1db_vpk·10^(1/20)/G_vga` and the **ADC clipping
 level** `fs_vpp_diff/2 / G_total` (shown separately as "ADC clip at Pin = … dBm"). IIP2:
-the DMIX only, given directly at the RX input. Return the shares in %.
+the DMIX value given at the RX input, combined with the IM2 that the LO leak `L` makes
+through the DMIX cubic (owner decision 2026-12-01; the simulator showed it):
+`k_mm = 1/(Vpk(iip2)·G_lna)`, `k_leak = 4·L/iip3_vpk²`,
+`IIP2_eff = IIP2 + 20·log10(k_mm / |k_mm − k_leak·cos φ_leak|)`. The preset (3 mV, 0°)
+gives 31.8 dBm, so BUD-04 is not met by default; DMIX-15b still checks the block value.
+Return the shares in %.
 
 Evaluate at the **minimum gain (code 0)** for BUD-02 and at the AGC code for any
 user-chosen Pin.

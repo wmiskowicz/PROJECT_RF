@@ -52,9 +52,13 @@ def test_status_and_margin() -> None:
 
 def test_rx_requirements_met(results) -> None:  # noqa: ANN001
     st = {r.id: r.status for r in results}
-    for rid in ("SYS-06", "BUD-01", "BUD-02a", "BUD-02b", "BUD-03a", "BUD-03b", "BUD-03c", "BUD-04",
+    for rid in ("SYS-06", "BUD-01", "BUD-02a", "BUD-02b", "BUD-03a", "BUD-03b", "BUD-03c",
                 "BUD-08", "BUD-09", "VGA-22a", "VGA-22b", "VGA-22c", "UMIX-12a", "UMIX-12b", "LO-12"):
         assert st[rid] == "met", rid
+    # Owner decision 2026-12-01: the analytic IIP2 includes the DMIX LO-leak IM2, so the
+    # default 3 mV leak at 0° gives 31.8 dBm and BUD-04 is not met by the preset.
+    assert st["BUD-04"] == "not met"
+    assert st["DMIX-15b"] == "met"
 
 
 def test_measured_param_row(ps) -> None:  # noqa: ANN001

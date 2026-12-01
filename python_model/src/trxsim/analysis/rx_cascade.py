@@ -79,6 +79,29 @@ def vga_vn_nv_rthz(ps: ParamSet, code: int) -> float:
     return float(units.from_db20(lo_db + t * (hi_db - lo_db)))
 
 
+def dmix_iip2_eff_dbm(eff: ParamSet, g_lna: float) -> float:
+    """Effective DMIX IIP2 at the RX input, including the LO-leak IM2 [dBm].
+
+    The LO leak ``L·cos(ω_LO·t + φ)`` enters the DMIX before its cubic (PLAN.md §8.3).
+    The cross term ``3·a3·L·x²`` with ``a3 = −(4/3)·a1/A₃²`` is down-converted to an IM2
+    term ``−4·G_c·L·cos φ / A₃² · x²``, which adds to the mismatch IM2 ``G_c / A₂ · x²``
+    (``A₂ = Vpk(iip2_dbm_at_rx_input)·G_lna``; both referred to the DMIX input). So
+    ``IIP2_eff = IIP2 + 20·log10(k_mm / |k_mm − k_leak·cos φ|)``. Owner decision
+    2026-12-01: BUD-04 is checked against this effective value.
+    """
+    dmix = eff.rx.dmix
+    iip2 = dmix.iip2_dbm_at_rx_input
+    if not math.isfinite(iip2) or dmix.lo_leak_vpk == 0.0 or not math.isfinite(dmix.iip3_vpk):
+        return iip2
+    a2 = float(units.dbm_to_vpk(iip2, eff.system.z0_ohm)) * g_lna      # at the DMIX input
+    k_mm = 1.0 / a2                                                     # per G_c
+    k_leak = 4.0 * dmix.lo_leak_vpk / dmix.iip3_vpk ** 2
+    k_eff = abs(k_mm - k_leak * math.cos(math.radians(dmix.lo_leak_phase_deg)))
+    if k_eff == 0.0:
+        return INF
+    return float(iip2 + units.db20(k_mm / k_eff))
+
+
 def _stages(eff: ParamSet, code: int) -> _Stages:
     """Collect gains, noise densities and intercepts of an already-effective set."""
     lna, dmix, vga, adc = eff.rx.lna, eff.rx.dmix, eff.rx.vga, eff.rx.adc
@@ -103,7 +126,7 @@ def _stages(eff: ParamSet, code: int) -> _Stages:
     iip3_vga = vga.oip3_vpk / g_vga if _active(vga) else INF
     ip1_vga = vga.op1db_vpk * float(units.from_db20(1.0)) / g_vga if _active(vga) else INF
     adc_fs = adc.fs_vpp_diff / 2.0 if _active(adc) else INF
-    iip2 = dmix.iip2_dbm_at_rx_input if _active(dmix) else INF
+    iip2 = dmix_iip2_eff_dbm(eff, g_lna) if _active(dmix) else INF
 
     return _Stages(
         code=int(code), g_lna=g_lna, g_dmix=g_dmix, g_vga_db=g_vga_db, g_vga=g_vga,
@@ -242,7 +265,8 @@ def rx_linearity(ps: ParamSet, code: int) -> LinearityBreakdown:
     VGA ``(oip3_vpk / G_vga) / (G_lna·G_dmix)``. IP1dB: LNA ``ip1db_dbm``, DMIX
     ``iip3_vpk·10^(−9.64/20)``, VGA ``op1db_vpk·10^(1/20) / G_vga``. Cascade
     ``1/A² = Σ 1/A_i²``. The ADC clipping level ``(fs_vpp/2) / G_total`` is reported
-    separately. IIP2: the DMIX value, given at the RX input.
+    separately. IIP2: the DMIX value given at the RX input, combined with the LO-leak IM2
+    term (see :func:`dmix_iip2_eff_dbm`).
     """
     return _linearity(effective_set(ps), code)
 
