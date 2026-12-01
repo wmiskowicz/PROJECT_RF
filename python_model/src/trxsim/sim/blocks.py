@@ -102,7 +102,8 @@ def _like(x: Signal, data: np.ndarray, node: str, **kw: Any) -> Signal:
 def lo_waveform(p: LoParams, ctx: SimContext, n_rf: np.ndarray, quadrature: bool = False) -> LoWave:
     """LO ``a·w(θ)``, ``θ = 2π f_LO t + φ(t)`` (PLAN.md §8.3).
 
-    ``w = cos θ`` (sine) or ``tanh(s·cos θ)/tanh(s)`` (square-ish). ``φ`` is the Wiener phase
+    ``w = cos θ`` (sine) or ``tanh(s·cos θ)/tanh(s)`` (square-ish, as its Fourier series
+    truncated to the harmonics below ``fs_rf/2`` so that nothing aliases). ``φ`` is the Wiener phase
     noise of :func:`trxsim.sim.noise.phase_noise` when ``sim.phase_noise_enabled`` and the LO
     is active. ``c1`` (fundamental of ``w``) is computed numerically.
     """
@@ -113,13 +114,26 @@ def lo_waveform(p: LoParams, ctx: SimContext, n_rf: np.ndarray, quadrature: bool
             ctx.rng("pn_walk"), ctx.rng("pn_floor"), n_rf.size, ctx.fs_rf,
             p.pn_dbc_hz_at_1mhz, 1.0e6, p.pn_floor_dbc_hz)
     square = p.waveform == "square_ish" and p.enabled and not p.ideal
+    if square:
+        # Fourier series of tanh(s·cos θ)/tanh(s), truncated below fs/2: a harmonic above
+        # Nyquist would alias onto the RF band and mix the signal down (7·6 GHz → 6 GHz at 48 GHz).
+        g = np.linspace(0.0, 2.0 * np.pi, 4096, endpoint=False)
+        ref = np.tanh(p.sharpness * np.cos(g)) / math.tanh(p.sharpness)
+        k_max = int(math.floor((ctx.fs_rf / 2.0 - 1.0) / f_lo))
+        coef = {k: float(2.0 * np.mean(ref * np.cos(k * g))) for k in range(1, k_max + 1, 2)}
+        if k_max < 3:
+            ctx.warnings.append("square-ish LO: no harmonic below fs_rf/2, LO is a sine")
+    else:
+        coef = {1: 1.0}
 
     def shape(th: np.ndarray) -> np.ndarray:
-        c = np.cos(th)
-        return np.tanh(p.sharpness * c) / math.tanh(p.sharpness) if square else c
+        out = coef[1] * np.cos(th)
+        for k, c in coef.items():          # loop over harmonics, not samples
+            if k > 1:
+                out = out + c * np.cos(k * th)
+        return out
 
-    g = np.linspace(0.0, 2.0 * np.pi, 4096, endpoint=False)
-    c1 = float(2.0 * np.mean(shape(g) * np.cos(g)))
+    c1 = coef[1]
     w = shape(theta)
     wq = shape(theta - np.pi / 2.0) if quadrature else None
     return LoWave(w=w, c1=c1, amp_vpk=float(units.vpp_to_vpk(p.amp_vpp_diff)), theta=theta, w_q=wq)
