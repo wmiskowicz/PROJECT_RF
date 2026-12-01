@@ -318,7 +318,7 @@ class TxBudgetTab(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        self.level_table = _table(["Node", "Gain [dB]", "Level [V pk]", "Level [dBm]",
+        self.level_table = _table(["Node", "Gain [dB]", "Level [V pk (diff; SE at tx_out)]", "Level [dBm]",
                                    "OP1dB local [V pk]", "Back-off [dB]"])
         self.op_table = _table(["Block", "Local OP1dB [V pk]", "At the antenna [dBm]", "Share [%]"])
         self.spur_table = _table(["Item", "Value"])

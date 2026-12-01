@@ -1,8 +1,10 @@
 """Phase 4 'Done when' as a test: edit, see BUD-02 change, simulate, save, reset, reload."""
 
 import pytest
-from conftest import wait_until
-from PySide6.QtCore import QSettings
+from gui_helpers import wait_until
+from PySide6.QtCore import QEvent, QPointF, QSettings, Qt
+from PySide6.QtGui import QMouseEvent
+from PySide6.QtWidgets import QLabel
 
 from trxsim.gui.main_window import MainWindow
 from trxsim.params import io
@@ -159,3 +161,57 @@ def test_mode_switch_and_session(win, tmp_path):
     assert again.stims["rx"].pin_dbm == -55.0
     again._saved = again.ps.model_copy(deep=True)
     again.close()
+
+
+def test_real_engine_rx_tone_end_to_end(qapp, tmp_path, monkeypatch):
+    """No fake: the real run_rx through the worker, waveform view populated (PLAN.md Phase 4)."""
+    monkeypatch.delenv("TRXSIM_FAKE_SIM", raising=False)
+    w = MainWindow(QSettings(str(tmp_path / "real.ini"), QSettings.Format.IniFormat))
+    w.ps.sim.t_meas_s = 2e-6
+    w._saved = w.ps.model_copy(deep=True)
+    done = []
+    w.simulationFinished.connect(done.append)
+    w.schematic.sc.set_probes({"lna_out", "adc_in"}, emit=True)
+    w.start_simulation("rx", RxStimulus(kind="tone", pin_dbm=-60.0, offset_hz=1e6),
+                       w.schematic.sc.probes(), show_progress=False)
+    assert wait_until(lambda: done, 120.0) and done[0] is not None
+    res = w.last_result
+    assert "fake" not in res.meta and set(res.signals) == {"lna_out", "adc_in"}
+    assert "FAKE" not in w.sim_label.text()
+    assert w.wave_tab.selected_nodes() == ["lna_out", "adc_in"]
+    assert len(w.wave_tab._curves["time"]) == 2 and len(w.wave_tab._curves["spectrum"]) == 2
+    # the spectrum covers only the measurement window and the legend names carry the unit
+    names = [n for n, _x, _y in w.wave_tab._curves["spectrum"]]
+    assert all("dBV" in n for n in names)
+    assert w.wave_tab.const_label.text().startswith("RX EVM not available")
+    w.wave_tab.win_combo.setCurrentIndex(1)  # bh4
+    assert len(w.wave_tab._curves["spectrum"]) == 2
+    w._saved = w.ps.model_copy(deep=True)
+    w.close()
+
+
+def test_noise_convention_from_settings_shows_dirty(qapp, tmp_path):
+    ini = str(tmp_path / "conv.ini")
+    s = QSettings(ini, QSettings.Format.IniFormat)
+    s.setValue("noise_convention", "dsb")
+    s.sync()
+    w = MainWindow(QSettings(ini, QSettings.Format.IniFormat))
+    assert w.ps.system.noise_convention == "dsb" and w.dirty and w.windowTitle().endswith("*")
+    w.reset_to_defaults()  # same rule after a reset
+    assert w.ps.system.noise_convention == "dsb" and w.dirty
+    w._saved = w.ps.model_copy(deep=True)
+    w.close()
+
+
+def test_chip_tooltip_and_click_select_row(win):
+    win.panel.show_block("rx.dmix")
+    chip = win.panel.findChild(QLabel, "chip_iip3_vpk")
+    tip = chip.toolTip()
+    assert "DMIX-15a" in tip and "limit:" in tip and "0.7" in tip
+    win.tabs.setCurrentWidget(win.wave_tab)
+    ev = QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(1, 1), Qt.MouseButton.LeftButton,
+                     Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    chip.mousePressEvent(ev)
+    assert win.tabs.currentWidget() is win.req_tab
+    sel = win.req_tab.view.selectionModel().selectedRows()
+    assert sel and sel[0].data() in ("DMIX-15a", "DMIX-15b")

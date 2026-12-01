@@ -3,7 +3,7 @@
 import time
 
 import pytest
-from conftest import wait_until
+from gui_helpers import wait_until
 
 from trxsim.gui.dialogs import SimDialog
 from trxsim.gui.form_model import PANEL_PATHS

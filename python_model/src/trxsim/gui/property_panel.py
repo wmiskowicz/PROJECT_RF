@@ -21,9 +21,25 @@ from trxsim.analysis.results import ReqResult
 from trxsim.gui.form_model import (
     BLOCK_TITLES, PANEL_PATHS, FieldSpec, field_specs, get_by_path, grouped, req_matches,
 )
+from trxsim.gui.status import format_limit
 from trxsim.gui.widgets import CollapsibleSection, EngSpinBox, format_eng, parse_eng, split_unit
 from trxsim.params import io
 from trxsim.params.schema import BlockBase, ParamSet
+
+class ChipLabel(QLabel):
+    """Requirement chip; a click emits ``clicked(req_id)`` (the ID is set with ``set_target``)."""
+
+    clicked = Signal(str)
+
+    def __init__(self, text: str = "") -> None:
+        super().__init__(text)
+        self.target = ""
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if self.target:
+            self.clicked.emit(self.target)
+        super().mousePressEvent(event)
+
 
 _CHIP_COLOURS = {"met": "#2e9d4f", "not met": "#d03a3a", "open": "#888888", "waived": "#c8a200"}
 
@@ -32,6 +48,7 @@ class PropertyPanel(QWidget):
     """Form for one block (or ``system`` / ``sim``) of the shared parameter set."""
 
     paramsChanged = Signal()
+    requirementClicked = Signal(str)
     pathChanged = Signal(str)
 
     def __init__(self, ps: ParamSet, parent: QWidget | None = None) -> None:
@@ -188,7 +205,9 @@ class PropertyPanel(QWidget):
             col += 1
         unit_txt = "" if split_unit(s.unit) is not None else s.unit
         grid.addWidget(QLabel(unit_txt), row, col)
-        chip = QLabel(s.req or "")
+        chip = ChipLabel(s.req or "")
+        chip.clicked.connect(self.requirementClicked)
+        chip.setCursor(Qt.CursorShape.PointingHandCursor)
         chip.setObjectName(f"chip_{s.name}")
         chip.setProperty("req", s.req or "")
         grid.addWidget(chip, row, col + 1)
@@ -303,7 +322,12 @@ class PropertyPanel(QWidget):
             ids = [r.id for r in self._reqs if req_matches(req, r.id)]
             stats = [self._req_results[i].status for i in ids if i in self._req_results]
             status = "not met" if "not met" in stats else "met" if "met" in stats else "open"
-            tip = "\n".join(f"{r.id}: {r.text}" for r in self._reqs if r.id in ids) or f"{req}: no checked limit"
+            lines = [f"{r.id}: {r.text}\nlimit: {format_limit(r.op, r.limit, r.unit)}"
+                     for r in self._reqs if r.id in ids]
+            tip = "\n".join(lines) or f"{req}: no checked limit"
+            if isinstance(chip, ChipLabel):
+                bad = [i for i in ids if i in self._req_results and self._req_results[i].status == "not met"]
+                chip.target = (bad or ids or [""])[0]
             chip.setToolTip(tip)
             chip.setStyleSheet(
                 f"color: white; background: {_CHIP_COLOURS[status]}; border-radius: 3px; padding: 0 3px;")

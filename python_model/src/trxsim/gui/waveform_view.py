@@ -1,9 +1,13 @@
-"""Waveforms tab: time, spectrum and constellation views of the probed nodes (PLAN.md §12.5)."""
+"""Waveforms tab: time, spectrum and constellation views of the probed nodes (PLAN.md §12.5).
+
+Spectra come from :func:`trxsim.sim.measure.spectrum` over the last ``meta["t_meas_s"]`` of
+each record (rect window by default, 4-term Blackman-Harris optional).
+"""
 
 from __future__ import annotations
 
-import csv
 import math
+from typing import Any
 
 import numpy as np
 import pyqtgraph as pg
@@ -14,57 +18,77 @@ from PySide6.QtWidgets import (
 )
 from scipy.signal import find_peaks, hilbert
 
+from trxsim.sim import measure
+from trxsim.sim.dsp import is_int
 from trxsim.sim.signal import Signal, SimResult
+from trxsim.sim.stimulus import RRC_SPAN, rrc_taps
 
 PALETTE = ["#1f77b4", "#d62728", "#2ca02c", "#ff7f0e", "#9467bd", "#8c564b", "#e377c2", "#17becf",
            "#7f7f7f", "#bcbd22"]
-#: Nodes that are 50 Ω ports: the spectrum is shown in dBm.
+#: Nodes that are 50 Ω ports: the spectrum is shown in dBm (``dBm50``).
 DBM_NODES = ("rx_in", "tx_out")
 SPANS = ("Auto", "BB 0 - 30 MHz", "RF 0 - 24 GHz", "LO +/- 50 MHz")
+WINDOWS = (("rect (coherent)", "rect"), ("Blackman-Harris 4", "bh4"))
+UNIT_TEXT = {"dBV": "dBV pk", "dBm50": "dBm (50 Ω)"}
 
 
 # ----------------------------------------------------------------------------------------
 # Pure helpers (tested without Qt)
 # ----------------------------------------------------------------------------------------
 
-def amplitude_spectrum(data: np.ndarray, fs: float) -> tuple[np.ndarray, np.ndarray]:
-    """One-sided peak-amplitude spectrum with a Hann window (a tone of amplitude A reads A).
+def spectrum_unit(node: str) -> str:
+    """``dBm50`` at the 50 Ω ports, ``dBV`` elsewhere (ADC codes are converted to volts first)."""
+    return "dBm50" if node in DBM_NODES else "dBV"
 
-    The mean is removed from the window gain only through the window; DC is shown as is.
+
+def wanted_frequency(meta: dict[str, Any], node: str, domain: str) -> float | None:
+    """Frequency [Hz] of the wanted tone at a node, from ``meta["snapped"]``.
+
+    RX: ``offset_hz`` at baseband nodes, ``f_lo_hz + offset_hz`` at RF nodes. TX: ``f_bb_hz``
+    at baseband, ``f_lo_hz + f_bb_hz`` at RF (the wanted sideband). The LO nodes give
+    ``f_lo_hz``. ``None`` when the run has no wanted tone (``noise_only``).
     """
-    n = data.size
-    w = np.hanning(n)
-    spec = np.fft.rfft(data * w)
-    amp = 2.0 * np.abs(spec) / np.sum(w)
-    amp[0] *= 0.5
-    f = np.fft.rfftfreq(n, 1.0 / fs)
-    return f, amp
+    sn = meta.get("snapped", {})
+    f_lo = sn.get("f_lo_hz", meta.get("f_lo_hz"))
+    if node in ("lo_rx", "lo_tx"):
+        return f_lo
+    key = "offset_hz" if meta.get("mode") == "rx" else "f_bb_hz"
+    f = sn.get(key)
+    if f is None:
+        return None
+    if domain == "rf":
+        return None if f_lo is None else f_lo + f
+    return f
 
 
-def amp_to_db(amp: np.ndarray, node: str, unit: str = "V") -> tuple[np.ndarray, str]:
-    """Amplitude to dB. 50 Ω nodes: dBm; codes: dB re 1 code; others: dBV pk."""
-    a = np.maximum(amp, 1e-30)
-    if node in DBM_NODES and unit == "V":
-        return 10.0 * np.log10(a**2 / (2.0 * 50.0) / 1e-3), "dBm"
-    if unit == "code":
-        return 20.0 * np.log10(a), "dB re 1 code"
-    return 20.0 * np.log10(a), "dBV pk"
+def level_at(f: np.ndarray, db: np.ndarray, f0: float, tol_bins: int = 1) -> float | None:
+    """Level of the spectrum at ``f0`` (maximum within ``tol_bins`` bins); ``None`` if out of range."""
+    if f.size < 2 or f0 < f[0] - (f[1] - f[0]) or f0 > f[-1] + (f[1] - f[0]):
+        return None
+    k = int(np.argmin(np.abs(f - f0)))
+    lo, hi = max(k - tol_bins, 0), min(k + tol_bins + 1, db.size)
+    return float(np.max(db[lo:hi]))
 
 
 def pick_markers(f: np.ndarray, db: np.ndarray, n: int = 8, span_db: float = 70.0,
-                 f_range: tuple[float, float] | None = None) -> list[tuple[float, float, float]]:
-    """The ``n`` strongest spectral peaks as ``(f_hz, level_db, dbc)``, ``dbc`` relative to the largest."""
+                 f_range: tuple[float, float] | None = None,
+                 ref_db: float | None = None) -> list[tuple[float, float, float]]:
+    """The ``n`` strongest peaks as ``(f_hz, level_db, dbc)``.
+
+    ``dbc`` is relative to ``ref_db`` (the wanted tone); without it, to the largest peak.
+    """
     if f_range is not None:
         sel = (f >= f_range[0]) & (f <= f_range[1])
         f, db = f[sel], db[sel]
     if db.size < 3:
         return []
     top = float(np.max(db))
+    ref = top if ref_db is None else ref_db
     idx, _ = find_peaks(np.concatenate(([db[0] - 1], db, [db[-1] - 1])), height=top - span_db)
     idx = idx - 1
     idx = idx[(idx >= 0) & (idx < db.size)]
     idx = idx[np.argsort(db[idx])[::-1]][:n]
-    return [(float(f[i]), float(db[i]), float(db[i] - top)) for i in idx]
+    return [(float(f[i]), float(db[i]), float(db[i] - ref)) for i in idx]
 
 
 def envelope(sig: Signal) -> np.ndarray:
@@ -81,6 +105,46 @@ def span_range(preset: str, f_lo_hz: float) -> tuple[float, float] | None:
     }.get(preset)
 
 
+def tx_constellation(res: SimResult, rrc_alpha: float) -> dict[str, Any] | None:
+    """EVM and constellation of a modulated single-carrier TX run, or ``None``.
+
+    Returns ``evm`` (:class:`measure.Evm`), ``rx`` (matched-filtered symbols sampled at the
+    best phase, normalised to the reference power) and ``ideal`` (the reference constellation
+    points from ``meta["ref"]["symbols"]``). ``rx`` and ``ideal`` are ``None`` for OFDM or when
+    ``fs_bb / symbol_rate`` is not an integer (only the EVM is available then).
+    """
+    if res.meta.get("mode") != "tx" or "ref_bb" not in res.meta or "tx_out" not in res.signals:
+        return None
+    ev = measure.tx_evm(res)
+    out: dict[str, Any] = {"evm": ev, "rx": None, "ideal": None}
+    ref = res.meta.get("ref") or {}
+    sym = np.asarray(ref.get("symbols", []))
+    rate = ref.get("symbol_rate_hz")
+    if sym.ndim != 1 or sym.size == 0 or not rate:
+        return out
+    ratio = res.meta["ref_fs_hz"] / rate
+    if not is_int(ratio):
+        return out
+    sps = int(round(ratio))
+    n = int(round(res.meta["t_meas_s"] * res.meta["ref_fs_hz"]))
+    z = measure.tx_downconvert(res)[-n:] / ev.gain
+    h = rrc_taps(rrc_alpha, sps)
+    mf = np.convolve(z, h, mode="same")
+    guard = 2 * RRC_SPAN * sps
+    mf = mf[guard:mf.size - guard]
+    ideal = np.unique(np.round(sym, 6))
+    p_ideal = float(np.mean(np.abs(sym) ** 2))
+    mf = mf * math.sqrt(p_ideal / float(np.mean(np.abs(mf) ** 2)))
+    best, best_err = None, math.inf
+    for ph in range(sps):
+        pts = mf[ph::sps]
+        err = float(np.mean(np.min(np.abs(pts[:, None] - ideal[None, :]) ** 2, axis=1)))
+        if err < best_err:
+            best, best_err = pts, err
+    out["rx"], out["ideal"] = best, ideal
+    return out
+
+
 # ----------------------------------------------------------------------------------------
 # Widget
 # ----------------------------------------------------------------------------------------
@@ -92,6 +156,7 @@ class WaveformView(QWidget):
         super().__init__()
         self.result: SimResult | None = None
         self.f_lo_hz = 6e9
+        self.rrc_alpha = 0.25
         self._curves: dict[str, list[tuple[str, np.ndarray, np.ndarray]]] = {"time": [], "spectrum": []}
 
         self.node_list = QListWidget()
@@ -105,17 +170,23 @@ class WaveformView(QWidget):
             p.showGrid(x=True, y=True, alpha=0.3)
             p.addLegend(offset=(5, 5))
         self.time_plot.setLabel("bottom", "Time", units="s")
+        self.time_plot.setLabel("left", "Amplitude", units="V")
         self.spec_plot.setLabel("bottom", "Frequency", units="Hz")
         self.const_plot.setAspectLocked(True)
         self.const_plot.showGrid(x=True, y=True, alpha=0.3)
-        self.const_label = QLabel("The constellation is shown for modulated stimuli only.")
+        self.const_label = QLabel("")
         self.const_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.rbw_label = QLabel("")
 
         self.env_check = QCheckBox("Envelope (RF nodes)")
         self.env_check.toggled.connect(lambda _on: self.redraw())
         self.span_combo = QComboBox()
         self.span_combo.addItems(SPANS)
         self.span_combo.currentIndexChanged.connect(lambda _i: self.redraw())
+        self.win_combo = QComboBox()
+        for text, key in WINDOWS:
+            self.win_combo.addItem(text, key)
+        self.win_combo.currentIndexChanged.connect(lambda _i: self.redraw())
         self.marker_check = QCheckBox("Markers")
         self.marker_check.setChecked(True)
         self.marker_check.toggled.connect(lambda _on: self.redraw())
@@ -127,7 +198,10 @@ class WaveformView(QWidget):
         bar.addWidget(self.env_check)
         bar.addWidget(QLabel("Span:"))
         bar.addWidget(self.span_combo)
+        bar.addWidget(QLabel("Window:"))
+        bar.addWidget(self.win_combo)
         bar.addWidget(self.marker_check)
+        bar.addWidget(self.rbw_label)
         bar.addStretch(1)
         bar.addWidget(self.csv_btn)
         bar.addWidget(self.png_btn)
@@ -139,7 +213,7 @@ class WaveformView(QWidget):
         cl = QVBoxLayout(cwrap)
         cl.addWidget(self.const_label)
         cl.addWidget(self.const_plot, 1)
-        self.tabs.addTab(cwrap, "Constellation")
+        self.tabs.addTab(cwrap, "Constellation / EVM")
         right = QWidget()
         rl = QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 0, 0)
@@ -154,10 +228,12 @@ class WaveformView(QWidget):
         lay.addWidget(split)
 
     # -- data ------------------------------------------------------------------------------
-    def set_result(self, res: SimResult, f_lo_hz: float, check: list[str] | None = None) -> None:
+    def set_result(self, res: SimResult, f_lo_hz: float, check: list[str] | None = None,
+                   rrc_alpha: float = 0.25) -> None:
         """Show a result. ``check`` = nodes ticked at first (default: the first two)."""
         self.result = res
-        self.f_lo_hz = f_lo_hz
+        self.f_lo_hz = float(res.meta.get("f_lo_hz", f_lo_hz))
+        self.rrc_alpha = rrc_alpha
         self.node_list.blockSignals(True)
         self.node_list.clear()
         names = list(res.signals)
@@ -194,77 +270,92 @@ class WaveformView(QWidget):
         res = self.result
         if res is None:
             return
-        nodes = self.selected_nodes()
+        t_meas = float(res.meta["t_meas_s"])
+        wkind = self.win_combo.currentData()
         span = span_range(self.span_combo.currentText(), self.f_lo_hz)
-        spec_unit = ""
-        for k, node in enumerate(nodes):
-            sig = res.signals[node]
+        units_used: set[str] = set()
+        rbw = None
+        for k, node in enumerate(self.selected_nodes()):
+            sig = measure.volts(res, node)  # ADC codes -> volts
             colour = PALETTE[k % len(PALETTE)]
             pen = pg.mkPen(colour, width=1)
             t = sig.t
-            c = self.time_plot.plot(t, sig.data, pen=pen, name=node)
+            c = self.time_plot.plot(t, sig.data, pen=pen, name=f"{node} (V)")
             c.setDownsampling(auto=True, method="peak")
             c.setClipToView(True)
             self._curves["time"].append((node, t, sig.data))
             if self.env_check.isChecked() and sig.domain == "rf":
                 env = envelope(sig)
                 ce = self.time_plot.plot(t, env, pen=pg.mkPen(colour, width=1, style=Qt.PenStyle.DashLine),
-                                         name=f"{node} env")
+                                         name=f"{node} env (V)")
                 ce.setDownsampling(auto=True, method="peak")
                 ce.setClipToView(True)
                 self._curves["time"].append((f"{node} env", t, env))
-            f, amp = amplitude_spectrum(sig.data, sig.fs)
-            db, spec_unit = amp_to_db(amp, node, sig.unit)
+            unit = spectrum_unit(node)
+            units_used.add(unit)
+            sp = measure.spectrum(sig, t_meas, wkind, unit)
+            rbw = sp.rbw_hz
+            f_p, db_p = sp.f_hz, sp.value
             if span is not None:
-                keep = (f >= span[0]) & (f <= span[1])
-                f_p, db_p = f[keep], db[keep]
-            else:
-                f_p, db_p = f, db
-            cs = self.spec_plot.plot(f_p, db_p, pen=pen, name=node)
+                keep = (f_p >= span[0]) & (f_p <= span[1])
+                f_p, db_p = f_p[keep], db_p[keep]
+            name = f"{node} ({UNIT_TEXT[unit]})"
+            cs = self.spec_plot.plot(f_p, db_p, pen=pen, name=name)
             cs.setDownsampling(auto=True, method="peak")
             cs.setClipToView(True)
-            self._curves["spectrum"].append((node, f_p, db_p))
+            self._curves["spectrum"].append((name, f_p, db_p))
             if self.marker_check.isChecked() and k == 0:
-                for fm, lv, dbc in pick_markers(f_p, db_p, n=6):
-                    txt = pg.TextItem(f"{_si(fm)}Hz\n{lv:.1f} dB\n{dbc:.1f} dBc", color=colour, anchor=(0.5, 1.0))
-                    txt.setPos(fm, lv)
-                    self.spec_plot.addItem(txt)
-                    self.spec_plot.plot([fm], [lv], pen=None, symbol="t1", symbolSize=7,
-                                        symbolBrush=colour)
-        self.spec_plot.setLabel("left", spec_unit or "level")
-        unit = "V"
-        if nodes and res.signals[nodes[0]].unit == "code":
-            unit = "code"
-        self.time_plot.setLabel("left", "Amplitude", units=unit if unit == "V" else None)
+                self._add_markers(node, sig, f_p, db_p, colour)
+        self.spec_plot.setLabel("left", "level" if len(units_used) != 1 else UNIT_TEXT[next(iter(units_used))])
+        self.rbw_label.setText(f"RBW {rbw:.4g} Hz" if rbw else "")
         if span is not None:
             self.spec_plot.setXRange(*span, padding=0)
         self._draw_constellation(res)
 
+    def _add_markers(self, node: str, sig: Signal, f_p: np.ndarray, db_p: np.ndarray, colour: str) -> None:
+        assert self.result is not None
+        f0 = wanted_frequency(self.result.meta, node, sig.domain)
+        ref = level_at(f_p, db_p, f0) if f0 is not None else None
+        for fm, lv, dbc in pick_markers(f_p, db_p, n=6, ref_db=ref):
+            txt = pg.TextItem(f"{_si(fm)}Hz\n{lv:.1f} dB\n{dbc:+.1f} dBc", color=colour, anchor=(0.5, 1.0))
+            txt.setPos(fm, lv)
+            self.spec_plot.addItem(txt)
+            self.spec_plot.plot([fm], [lv], pen=None, symbol="t1", symbolSize=7, symbolBrush=colour)
+
     def _draw_constellation(self, res: SimResult) -> None:
-        sym = res.meta.get("constellation")
-        if sym is None:
-            self.const_label.setText("The constellation is shown for modulated stimuli only.")
+        if res.meta.get("mode") == "rx":
+            self.const_label.setText("RX EVM not available (Phase 6)")
             return
-        sym = np.asarray(sym)
-        evm = res.meta.get("evm_pct")
-        self.const_label.setText(f"EVM = {evm:.2f} %" if evm is not None else "Constellation")
-        self.const_plot.plot(sym.real, sym.imag, pen=None, symbol="o", symbolSize=4,
-                             symbolBrush=(31, 119, 180, 140), symbolPen=None)
+        info = tx_constellation(res, self.rrc_alpha) if res.meta.get("kind") == "modulated" else None
+        if info is None:
+            self.const_label.setText("EVM and constellation are shown for modulated TX runs (probe tx_out).")
+            return
+        ev = info["evm"]
+        self.const_label.setText(f"EVM = {ev.evm_pct:.2f} % ({ev.evm_db:.1f} dB) at tx_out")
+        if info["rx"] is not None:
+            rx = info["rx"]
+            self.const_plot.plot(rx.real, rx.imag, pen=None, symbol="o", symbolSize=4,
+                                 symbolBrush=(31, 119, 180, 120), symbolPen=None)
+            ideal = info["ideal"]
+            self.const_plot.plot(ideal.real, ideal.imag, pen=None, symbol="+", symbolSize=12,
+                                 symbolPen=pg.mkPen("#d62728", width=2))
 
     # -- export ----------------------------------------------------------------------------
     def current_curves(self) -> list[tuple[str, np.ndarray, np.ndarray]]:
         """Visible traces of the active tab (long format: name, x, y)."""
-        idx = self.tabs.currentIndex()
-        return self._curves["time" if idx == 0 else "spectrum"]
+        return self._curves["time" if self.tabs.currentIndex() == 0 else "spectrum"]
 
     def write_csv(self, path: str) -> None:
-        """Write the visible traces of the active tab to a CSV (long format)."""
-        with open(path, "w", newline="", encoding="utf-8") as fh:
-            w = csv.writer(fh)
-            w.writerow(["trace", "x", "y"])
-            for name, x, y in self.current_curves():
-                for xi, yi in zip(x, y):
-                    w.writerow([name, f"{xi:.9g}", f"{yi:.9g}"])
+        """Write the visible traces of the active tab to a CSV (``trace,x,y``; numpy, no row loop)."""
+        curves = self.current_curves()
+        dt = np.dtype([("trace", "U40"), ("x", "f8"), ("y", "f8")])
+        parts = []
+        for name, x, y in curves:
+            a = np.empty(x.size, dtype=dt)
+            a["trace"], a["x"], a["y"] = name, x, y
+            parts.append(a)
+        data = np.concatenate(parts) if parts else np.empty(0, dtype=dt)
+        np.savetxt(path, data, fmt=["%s", "%.9g", "%.9g"], delimiter=",", header="trace,x,y", comments="")
 
     def export_csv(self) -> None:
         """Ask for a file name and write the CSV."""

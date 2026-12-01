@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from trxsim.gui.nodes import NODE_DOMAIN
+from trxsim.sim.dsp import is_int
 from trxsim.gui.widgets import EngSpinBox
 from trxsim.params.schema import ParamSet
 from trxsim.sim.signal import RX_NODES, TX_NODES, RxStimulus, TxStimulus
@@ -85,6 +86,19 @@ def estimate_run(ps: ParamSet, mode: str, probes: set[str] | None, stim: RxStimu
             freqs["f2"] = stim.f2_bb_hz  # type: ignore[union-attr]
     snapped = {k: snapped_frequency(v, t_meas) for k, v in freqs.items()}
     return dict(snapped=snapped, n_rf=n_rf, n_bb=n_bb, n_probes=len(sel), mem_mb=mem / 1e6, bin_hz=1.0 / t_meas)
+
+
+def coherence_warnings(ps: ParamSet) -> list[str]:
+    """Warnings for settings the simulator has to snap or reject (PLAN.md §8.1)."""
+    s, out = ps.sim, []
+    if not is_int(s.fs_rf_hz / s.fs_bb_hz):
+        out.append(f"fs_rf / fs_bb = {s.fs_rf_hz / s.fs_bb_hz:g} is not an integer: the run will fail.")
+    if not is_int(s.t_meas_s * s.fs_bb_hz):
+        out.append(f"t_meas x fs_bb = {s.t_meas_s * s.fs_bb_hz:g} is not an integer: t_meas will be snapped.")
+    if not is_int(ps.lo.f_hz * s.t_meas_s):
+        out.append(f"f_LO x t_meas = {ps.lo.f_hz * s.t_meas_s:g} is not an integer: the LO will be "
+                   f"snapped to {snapped_frequency(ps.lo.f_hz, s.t_meas_s) / 1e9:.9g} GHz.")
+    return out
 
 
 def _inner_type(annotation: Any) -> tuple[Any, bool]:
@@ -314,6 +328,7 @@ class SimDialog(QDialog):
             for k in ("t_meas_s", "t_settle_s", "fs_rf_hz", "fs_bb_hz"):
                 setattr(ps.sim, k, ov[k])
             est = estimate_run(ps, self.mode, self.probes(), self.current_stim())
+            warn = coherence_warnings(ps)
         except Exception as err:  # noqa: BLE001 - never break the dialog on an estimate
             self.info.setText(f"estimate unavailable: {err}")
             return
@@ -321,4 +336,5 @@ class SimDialog(QDialog):
         self.info.setText(
             f"Snapped to the {est['bin_hz'] / 1e3:g} kHz bin grid: {snapped}.\n"
             f"{est['n_rf']:,} RF samples, {est['n_bb']:,} BB samples per probe, "
-            f"{est['n_probes']} probes, about {est['mem_mb']:.0f} MB.")
+            f"{est['n_probes']} probes, about {est['mem_mb']:.0f} MB."
+            + "".join(f"\nWARNING: {w}" for w in warn))

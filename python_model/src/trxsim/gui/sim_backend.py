@@ -1,13 +1,10 @@
 """The one place where the GUI picks the simulator (real or fake).
 
 The GUI calls only :func:`run_rx` / :func:`run_tx` from here. They call the real
-``trxsim.sim.engine`` functions; the fake simulator of :mod:`trxsim.gui.fake_sim` is used
+``trxsim.sim.engine`` functions. The fake simulator of :mod:`trxsim.gui.fake_sim` is opt-in:
 
-- when the environment variable ``TRXSIM_FAKE_SIM=1`` is set, or
-- when ``FAKE_FALLBACK`` is true and the real function raises ``NotImplementedError``.
-
-At the merge with the real simulator set ``FAKE_FALLBACK = False`` (one line); ``fake_sim.py``
-and its import below can then be deleted.
+- ``TRXSIM_FAKE_SIM=1`` in the environment, or
+- ``FAKE_FALLBACK = True`` (off) and the real function raises ``NotImplementedError``.
 """
 
 from __future__ import annotations
@@ -19,7 +16,7 @@ from trxsim.sim import engine
 from trxsim.sim.signal import ProgressFn, RxStimulus, SimResult, TxStimulus
 
 #: Use the fake simulator when the real one raises NotImplementedError.
-FAKE_FALLBACK: bool = True
+FAKE_FALLBACK: bool = False
 
 
 def fake_forced() -> bool:

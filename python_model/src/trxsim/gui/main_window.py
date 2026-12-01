@@ -55,10 +55,7 @@ class MainWindow(QMainWindow):
         self.worker: SimWorker | None = None
         self.stims: dict[str, RxStimulus | TxStimulus] = self._load_stims()
         if ps is None:
-            conv = self.settings.value("noise_convention", "", type=str)
-            if conv in ("project", "ssb_folded", "dsb"):
-                self.ps.system.noise_convention = conv  # type: ignore[assignment]
-                self._saved = self.ps.model_copy(deep=True)
+            self._apply_saved_convention(self.ps)  # _saved stays as loaded: the set shows dirty
 
         self._debounce = Debouncer(150, self)
         self._debounce.fired.connect(self.recompute)
@@ -117,6 +114,7 @@ class MainWindow(QMainWindow):
         self.schematic.blockSelected.connect(self.schematic.select_block)
         self.panel.pathChanged.connect(self.schematic.select_block)
         self.panel.paramsChanged.connect(self.on_params_changed)
+        self.panel.requirementClicked.connect(self._goto_requirement)
         self.rx_tab.conventionChanged.connect(self._set_convention)
         self.req_tab.waiveToggled.connect(self._toggle_waive)
 
@@ -263,6 +261,11 @@ class MainWindow(QMainWindow):
             self.settings.setValue("noise_convention", key)
             self.on_params_changed()
 
+    def _goto_requirement(self, req_id: str) -> None:
+        self.tabs.setCurrentWidget(self.req_tab)
+        self.req_tab.filter.setCurrentIndex(0)
+        self.req_tab.select_id(req_id)
+
     def _toggle_waive(self, req_id: str) -> None:
         self.waived ^= {req_id}
         self.recompute()
@@ -372,9 +375,16 @@ class MainWindow(QMainWindow):
         self.log(f"saved {path}")
         return True
 
+    def _apply_saved_convention(self, ps: ParamSet) -> None:
+        """Apply the NF convention stored in QSettings (owner decision: the set then shows dirty)."""
+        conv = self.settings.value("noise_convention", "", type=str)
+        if conv in ("project", "ssb_folded", "dsb"):
+            ps.system.noise_convention = conv  # type: ignore[assignment]
+
     def reset_to_defaults(self) -> None:
         """Replace the parameter set by the bundled LaTeX defaults (the file link is kept)."""
         fresh = io.load_default()
+        self._apply_saved_convention(fresh)
         # the saved snapshot stays, so the flag shows whether the file differs from the defaults
         self._set_paramset(fresh, self.path, self._saved)
         self.log("reset to the LaTeX defaults (latex_v0_4)")
@@ -476,7 +486,8 @@ class MainWindow(QMainWindow):
         self.log(f"simulation done: {', '.join(res.signals)}")
         probes = list(res.signals)
         preferred = [n for n in ("lna_out", "adc_in", "tx_out", "pa_in") if n in probes]
-        self.wave_tab.set_result(res, self.ps.lo.f_hz, (preferred or probes)[:2])
+        self.wave_tab.set_result(res, self.ps.lo.f_hz, (preferred or probes)[:2],
+                                 rrc_alpha=self.stims["tx"].rrc_alpha)
         self.tabs.setCurrentWidget(self.wave_tab)
         self.simulationFinished.emit(res)
 

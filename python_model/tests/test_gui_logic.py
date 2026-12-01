@@ -5,15 +5,17 @@ import pytest
 
 from trxsim.analysis import compute_budget, evaluate
 from trxsim.gui import fake_sim, sim_backend
-from trxsim.gui.dialogs import estimate_run, snapped_frequency, unit_from_name
+from trxsim.gui.dialogs import coherence_warnings, estimate_run, snapped_frequency, unit_from_name
 from trxsim.gui.form_model import PANEL_PATHS, field_specs, get_by_path, grouped, req_matches
 from trxsim.gui.status import block_status, blocks_for_req, format_limit, req_domain
-from trxsim.gui.waveform_view import amp_to_db, amplitude_spectrum, pick_markers, span_range
+from trxsim.gui.waveform_view import (
+    level_at, pick_markers, span_range, spectrum_unit, tx_constellation, wanted_frequency,
+)
 from trxsim.gui.widgets import format_eng, parse_eng, split_unit
 from trxsim.params import io
 from trxsim.params.schema import GROUPS, BlockBase, LnaParams, ParamSet, VgaParams
-from trxsim.sim import engine
-from trxsim.sim.signal import RX_NODES, TX_NODES, RxStimulus, SimCancelled, TxStimulus
+from trxsim.sim import engine, measure
+from trxsim.sim.signal import RX_NODES, TX_NODES, RxStimulus, Signal, SimCancelled, TxStimulus
 
 OHM = "Ω"
 MICRO = "µ"
@@ -135,10 +137,20 @@ def test_fake_two_tones_at_snapped_frequencies():
     ps = io.load_default()
     res = fake_sim.run_rx(ps, RxStimulus(kind="two_tone", pin_dbm=-60, offset_hz=3.04e6, offset2_hz=4e6),
                           {"adc_in"}, None)
+    assert res.meta["snapped"]["offset_hz"] == pytest.approx(3.0e6) and res.meta["snapped"]["f_lo_hz"] > 5e9
     s = res.signals["adc_in"]
-    f, amp = amplitude_spectrum(s.data, s.fs)
-    top = f[np.argsort(amp)[-2:]]
-    assert set(np.round(top / 1e6, 1)) == {3.0, 4.0}  # 3.04 MHz snaps to the 100 kHz grid
+    assert s.duration == pytest.approx(ps.sim.t_settle_s + ps.sim.t_meas_s, rel=1e-3)  # whole record
+    sp = measure.spectrum(s, res.meta["t_meas_s"], "rect", "lin")
+    top = sp.f_hz[np.argsort(sp.value)[-2:]]
+    assert set(np.round(top / 1e6, 1)) == {3.0, 4.0}
+
+
+def test_fake_tone_has_no_second_tone():
+    res = fake_sim.run_rx(io.load_default(), RxStimulus(kind="tone", pin_dbm=-60, offset_hz=3e6), {"adc_in"}, None)
+    s = res.signals["adc_in"]
+    t_meas = res.meta["t_meas_s"]
+    assert abs(measure.tone_amp(s, 3e6, t_meas)) > 100 * abs(measure.tone_amp(s, 4e6, t_meas))
+    assert set(res.meta["snapped"]) == {"f_lo_hz", "offset_hz"}
 
 
 def test_fake_tx_and_probes():
@@ -158,11 +170,6 @@ def test_fake_progress_and_cancel():
         fake_sim.run_rx(ps, RxStimulus(), None, lambda b, f: False)
 
 
-def test_fake_modulated_has_constellation():
-    res = fake_sim.run_rx(io.load_default(), RxStimulus(kind="modulated"), {"adc_in"}, None)
-    assert np.iscomplexobj(res.meta["constellation"]) and res.meta["evm_pct"] > 0
-
-
 def test_backend_env_forces_fake(monkeypatch):
     monkeypatch.setenv("TRXSIM_FAKE_SIM", "1")
 
@@ -174,19 +181,19 @@ def test_backend_env_forces_fake(monkeypatch):
     assert res.meta["fake"] is True
 
 
-def test_backend_falls_back_on_not_implemented(monkeypatch):
+def test_backend_default_is_the_real_engine(monkeypatch):
+    """Fake is opt-in: no fallback by default, NotImplementedError propagates."""
     monkeypatch.delenv("TRXSIM_FAKE_SIM", raising=False)
+    assert sim_backend.FAKE_FALLBACK is False
 
     def ni(*a, **k):
         raise NotImplementedError
 
     monkeypatch.setattr(engine, "run_rx", ni)
-    monkeypatch.setattr(engine, "run_tx", ni)
-    assert sim_backend.run_rx(io.load_default(), RxStimulus(), {"lna_out"}, None).meta["fake"]
-    assert sim_backend.run_tx(io.load_default(), TxStimulus(), {"tx_out"}, None).meta["fake"]
-    monkeypatch.setattr(sim_backend, "FAKE_FALLBACK", False)
     with pytest.raises(NotImplementedError):
         sim_backend.run_rx(io.load_default(), RxStimulus(), None, None)
+    monkeypatch.setattr(sim_backend, "FAKE_FALLBACK", True)
+    assert sim_backend.run_rx(io.load_default(), RxStimulus(), {"lna_out"}, None).meta["fake"]
 
 
 # ---- dialog and waveform helpers -------------------------------------------------------------
@@ -200,17 +207,78 @@ def test_estimate_and_units():
     assert unit_from_name("amp_vpk") == "V pk" and unit_from_name("n_symbols") == ""
 
 
-def test_spectrum_amplitude_and_markers():
+def _two_tone_signal():
     fs, n = 240e6, 2400
     t = np.arange(n) / fs
-    x = 0.1 * np.cos(2 * np.pi * 3e6 * t) + 0.01 * np.cos(2 * np.pi * 7e6 * t)
-    f, a = amplitude_spectrum(x, fs)
-    assert a[np.argmin(abs(f - 3e6))] == pytest.approx(0.1, rel=1e-3)
-    db, unit = amp_to_db(a, "adc_in")
-    assert unit == "dBV pk"
-    m = pick_markers(f, db, n=2)
-    assert [round(p[0] / 1e6) for p in m] == [3, 7]
-    assert m[0][2] == pytest.approx(0.0) and m[1][2] == pytest.approx(-20.0, abs=0.5)
-    dbm, u = amp_to_db(np.array([0.1]), "tx_out")  # 0.1 V pk into 50 ohm = -10 dBm
-    assert u == "dBm" and dbm[0] == pytest.approx(-10.0, abs=1e-9)
-    assert span_range("Auto", 6e9) is None and span_range("LO +/- 50 MHz", 6e9) == (5.95e9, 6.05e9)
+    x = 0.1 * np.cos(2 * np.pi * 3e6 * t) + 0.01 * np.cos(2 * np.pi * 7e6 * t) + 0.02
+    return Signal(x, fs, 0.0, "bb", "adc_in")
+
+
+def test_markers_use_measure_spectrum_and_wanted_reference():
+    sig = _two_tone_signal()
+    sp = measure.spectrum(sig, 10e-6, "rect", "dBV")
+    assert sp.value[0] == pytest.approx(20 * np.log10(0.02), abs=1e-6)  # DC stays in bin 0
+    m = pick_markers(sp.f_hz, sp.value, n=3)
+    assert {round(p[0] / 1e6) for p in m} == {0, 3, 7}
+    # dBc relative to the wanted tone (7 MHz here), not to the strongest peak
+    ref = level_at(sp.f_hz, sp.value, 7e6)
+    m = pick_markers(sp.f_hz, sp.value, n=3, ref_db=ref)
+    by_f = {round(p[0] / 1e6): p[2] for p in m}
+    assert by_f[7] == pytest.approx(0.0, abs=1e-6) and by_f[3] == pytest.approx(20.0, abs=0.01)
+    assert level_at(sp.f_hz, sp.value, 1e9) is None
+    assert spectrum_unit("tx_out") == "dBm50" and spectrum_unit("adc_in") == "dBV"
+
+
+def test_wanted_frequency_mapping():
+    rx = {"mode": "rx", "snapped": {"f_lo_hz": 6e9, "offset_hz": 3e6, "offset2_hz": 4e6}}
+    assert wanted_frequency(rx, "adc_in", "bb") == 3e6
+    assert wanted_frequency(rx, "lna_out", "rf") == 6e9 + 3e6
+    assert wanted_frequency(rx, "adc_out", "digital") == 3e6
+    assert wanted_frequency(rx, "lo_rx", "rf") == 6e9
+    tx = {"mode": "tx", "snapped": {"f_lo_hz": 6e9, "f_bb_hz": 1e6}}
+    assert wanted_frequency(tx, "dac_out", "bb") == 1e6
+    assert wanted_frequency(tx, "tx_out", "rf") == 6e9 + 1e6
+    assert wanted_frequency({"mode": "rx", "snapped": {"f_lo_hz": 6e9}}, "adc_in", "bb") is None
+
+
+def test_coherence_warnings():
+    ps = io.load_default()
+    assert coherence_warnings(ps) == []
+    ps.sim.fs_bb_hz = 247e6
+    ps.lo.f_hz = 6.00000005e9
+    w = " ".join(coherence_warnings(ps))
+    assert "fs_rf / fs_bb" in w and "f_LO" in w
+
+
+# ---- real engine (no fake) ------------------------------------------------------------------
+def test_real_engine_rx_tone_wanted_marker_is_0_dbc():
+    ps = io.load_default()
+    ps.sim.t_meas_s = 2e-6
+    res = engine.run_rx(ps, RxStimulus(kind="tone", pin_dbm=-60.0, offset_hz=1e6), {"lna_out", "adc_in"}, None)
+    assert "fake" not in res.meta
+    for node in ("lna_out", "adc_in"):
+        sig = measure.volts(res, node)
+        sp = measure.spectrum(sig, res.meta["t_meas_s"], "rect", "dBV")
+        f0 = wanted_frequency(res.meta, node, sig.domain)
+        ref = level_at(sp.f_hz, sp.value, f0)
+        top = pick_markers(sp.f_hz, sp.value, n=1, ref_db=ref)[0]
+        assert top[0] == pytest.approx(f0, abs=sp.f_hz[1]) and top[2] == pytest.approx(0.0, abs=0.01)
+
+
+def test_real_engine_tx_evm_constellation():
+    ps = io.load_default()
+    stim = TxStimulus(kind="modulated", modulation="qam16", symbol_rate_hz=10e6, f_bb_hz=0.0)
+    # the public run_tx drives one real mixer: both sidebands, so the EVM is large by construction
+    res = engine.run_tx(ps, stim, {"tx_out"}, None)
+    info = tx_constellation(res, stim.rrc_alpha)
+    assert info is not None and info["evm"].evm_pct > 30.0 and info["ideal"].size == 16
+    # an ideal I/Q drive (simulator option) gives a clean constellation near the reference points
+    res = engine.simulate_tx(ps, stim, {"tx_out"}, quadrature=True)
+    info = tx_constellation(res, stim.rrc_alpha)
+    assert info is not None and 0.0 < info["evm"].evm_pct < 30.0
+    assert info["rx"].size > 20
+    d = np.min(np.abs(info["rx"][:, None] - info["ideal"][None, :]), axis=1)
+    assert np.median(d) < 0.25
+    # a tone run has no reference
+    res2 = engine.run_tx(ps, TxStimulus(), {"tx_out"}, None)
+    assert tx_constellation(res2, 0.25) is None
