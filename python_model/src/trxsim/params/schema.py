@@ -69,6 +69,9 @@ class BlockBase(_Model):
     convert frequency with G_c = 1). ``ideal=True`` keeps the gain and filters but removes
     noise, nonlinearity and leakage (like a Cadence stub). With ``source="measured"`` the
     entries of ``measured`` override the budget fields of the same name.
+
+    ``measured`` holds one value per field. Code-dependent data (e.g. VGA gain per code) is
+    not representable; enter the value at the code of interest.
     """
 
     enabled: bool = True
@@ -103,7 +106,11 @@ class Meta(_Model):
 
 
 class SystemParams(_Model):
-    """System-level numbers (SYS-xx, BUD-xx)."""
+    """System-level numbers (SYS-xx, BUD-xx).
+
+    ``f_lo_hz`` is the channel frequency of the specification (SYS-02). The engines use
+    ``lo.f_hz`` (the LO block, DCO and simulator); the budget warns when the two differ.
+    """
 
     f_lo_hz: float = P(6.0e9, unit="Hz", label="LO frequency", group="Frequency", req="SYS-02")
     channel_bw_hz: float = P(20.0e6, unit="Hz", label="Channel bandwidth", group="Frequency", req="SYS-02")
@@ -143,10 +150,13 @@ class SimParams(_Model):
 # =========================================================================================
 
 class LoParams(BlockBase):
-    """Shared LO (TDD) and the DCO model of ``wifi_controller.va``."""
+    """Shared LO (TDD) and the DCO model of ``wifi_controller.va``.
+
+    ``f_hz`` is the LO frequency used by every engine (authority over ``system.f_lo_hz``).
+    """
 
     f_hz: float = P(6.0e9, unit="Hz", label="LO frequency", group="Frequency", req="LO-12")
-    amp_vpp_diff: float = P(1.0, unit="Vpp", label="LO amplitude", group="Gain", req="BUD-07", min=0.0, step=0.05)
+    amp_vpp_diff: float = P(1.0, unit="Vpp", label="LO amplitude", group="Gain", req="LO-10", min=0.0, step=0.05)
     amp_min_vpp_diff: float = P(0.8, unit="Vpp", label="LO amplitude min (PVT)", group="Gain", req="BUD-07")
     amp_max_vpp_diff: float = P(1.2, unit="Vpp", label="LO amplitude max (PVT)", group="Gain", req="BUD-07")
     waveform: Literal["sine", "square_ish"] = P("sine", unit="", label="LO waveform", group="Model", assumption=True)
@@ -224,7 +234,7 @@ class VgaParams(BlockBase):
     gain_step_db: float = P(2.0, unit="dB", label="Gain step", group="Gain", req="VGA-13")
     code_max: int = P(28, unit="", label="Highest valid code", group="Control", req="VGA-13", decimals=0)
     gain_tol_db: float = P(1.0, unit="dB", label="Gain tolerance", group="Gain", req="VGA-13", tol_of="gain_min_db")
-    step_err_db: float = P(0.3, unit="dB", label="Step error", group="Gain", req="VGA-13", tol_of="gain_step_db")
+    step_err_db: float = P(0.3, unit="dB", label="Step error (per step, not cumulative)", group="Gain", req="VGA-13")
     agc_target_vrms: float = P(0.1, unit="V rms", label="AGC target at ADC", group="Control", req="BUD-03")
     vn_max_gain_nv_rthz: float = P(7.0, unit="nV/√Hz", label="Input noise @ max gain", group="Noise", req="VGA-14")
     vn_min_gain_nv_rthz: float = P(100.0, unit="nV/√Hz", label="Input noise @ min gain", group="Noise", req="VGA-14")
@@ -286,7 +296,7 @@ class DacParams(BlockBase):
     fs_vpp_diff: float = P(1.0, unit="Vpp", label="Full scale", group="Linearity")
     level_vrms_diff: float = P(0.07, unit="V rms", label="Nominal level", group="Gain", req="BUD-06")
     cm_v: float = P(0.55, unit="V", label="Common mode", group="Interface")
-    cm_tol_v: float = P(0.05, unit="V", label="CM tolerance", group="Interface")
+    cm_tol_v: float = P(0.05, unit="V", label="CM tolerance", group="Interface", tol_of="cm_v")
     rs_diff_ohm: float = P(200.0, unit="Ω", label="Source R (diff.)", group="Interface")
     offset_v: float = P(0.0, unit="V", label="Output offset", group="Interface", req="UMIX-22")
 
@@ -407,7 +417,7 @@ def effective(block: BlockBase) -> BlockBase:
     copy is returned. Engines read block parameters only through this function.
     """
     if block.source != "measured" or not block.measured:
-        return block.model_copy()
+        return block.model_copy(deep=True)
     data = block.model_dump()
     data.update(block.measured)
     return type(block).model_validate(data)

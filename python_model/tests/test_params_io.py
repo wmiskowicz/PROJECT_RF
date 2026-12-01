@@ -194,3 +194,32 @@ def test_block_paths_are_blocks() -> None:
     ps = ParamSet()
     for p in BLOCK_PATHS:
         assert hasattr(paths.get(ps, p), "measured")
+
+
+def test_measured_paths_and_diff_paths_resolve() -> None:
+    a = io.load_default()
+    b = paths.set_value(a, "rx.dmix.measured.iip3_vpk", 0.6)
+    assert paths.get(b, "rx.dmix.measured.iip3_vpk") == 0.6
+    assert paths.get(a, "rx.dmix.measured.iip3_vpk") is None
+    for path, _, new in io.diff(a, b):
+        assert paths.get(b, path) == new
+    assert paths.meta("rx.dmix.measured.iip3_vpk")["unit"] == "V pk"
+    c = paths.set_value(b, "rx.dmix.measured.iip3_vpk", None)
+    assert c.rx.dmix.measured == {}
+    with pytest.raises(KeyError):
+        paths.get(a, "rx.dmix.measured.nope")
+
+
+def test_effective_is_a_deep_copy() -> None:
+    lna = LnaParams(measured={"gain_db": 14.0})
+    eff = effective(lna)
+    eff.measured["gain_db"] = 1.0
+    assert lna.measured["gain_db"] == 14.0
+
+
+def test_int_fields_flagged() -> None:
+    nps = {p.path: p for p in paths.numeric_paths(ParamSet())}
+    assert nps["rx.vga.code"].is_int and nps["sim.seed"].is_int and nps["rx.lpf.order"].is_int
+    assert not nps["rx.lna.gain_db"].is_int
+    assert nps["tx.dac.cm_tol_v"].tol_of == "cm_v"
+    assert nps["rx.vga.step_err_db"].tol_of is None

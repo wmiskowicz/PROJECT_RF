@@ -46,10 +46,10 @@ K_BOLTZMANN: float = 1.380649e-23
 T0_K: float = 290.0
 #: Reference impedance of the 50 Ω ports [Ω].
 Z0_OHM: float = 50.0
-#: dB difference between the 1 dB compression point and IIP3 of a cubic: 20·log10(sqrt(...)).
-#: ``IP1dB = IIP3 − 9.64 dB`` for ``y = a1·x + a3·x³``.
+#: IIP3 − IP1dB of a cubic ``y = a1·x + a3·x³`` [dB]. With ``A_IIP3² = (4/3)·|a1/a3|`` and
+#: ``A_1dB² = (4/3)·(1 − 10^(−1/20))·|a1/a3| = 0.145·|a1/a3|``:
+#: ``10·log10(0.145 / (4/3)) = −9.64 dB``, so ``IP1dB = IIP3 − 9.64 dB``.
 IP3_TO_P1DB_DB: float = 9.64
-
 
 
 def _out(x: np.ndarray | float) -> float | np.ndarray:
