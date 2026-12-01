@@ -4,62 +4,64 @@
 # op: <, <=, >, >=, in (limit = [lo, hi]). The margin is signed: positive = met.
 
 # --- derived budget (integrator.tex) ---------------------------------------------------
-- {id: SYS-06, text: "RX noise figure < 10 dB", metric: rx.nf_selected_db_maxgain, op: "<", limit: 10.0, unit: dB}
-- {id: BUD-01, text: "NF <= 7.5 dB at max gain", metric: rx.nf_selected_db_maxgain, op: "<=", limit: 7.5, unit: dB}
-- {id: BUD-02a, text: "IP1dB >= -22 dBm at min gain", metric: rx.ip1db_dbm_mingain, op: ">=", limit: -22, unit: dBm}
-- {id: BUD-02b, text: "IIP3 >= -12 dBm at min gain", metric: rx.iip3_dbm_mingain, op: ">=", limit: -12, unit: dBm}
-- {id: BUD-03a, text: "RX gain min <= 21 dB", metric: rx.gain_db_mincode, op: "<=", limit: 21, unit: dB}
-- {id: BUD-03b, text: "RX gain max >= 77 dB", metric: rx.gain_db_maxcode, op: ">=", limit: 77, unit: dB}
-- {id: BUD-03c, text: "AGC reaches 100 mVrms at -82 and -30 dBm (+-1 dB)", metric: rx.agc_error_db_worst, op: "<=", limit: 1.0, unit: dB}
-- {id: BUD-04, text: "IIP2 >= +35 dBm", metric: rx.iip2_dbm, op: ">=", limit: 35, unit: dBm}
-- {id: BUD-05a, text: "TX chain OP1dB >= +24 dBm", metric: tx.op1db_dbm, op: ">=", limit: 24, unit: dBm}
-- {id: BUD-05b, text: "pre-PA stages compress >= 2 dB after the PA", metric: tx.prepa_margin_db_min, op: ">=", limit: 2, unit: dB}
-- {id: SYS-08, text: "Pout = +16 dBm with >= 8 dB back-off", metric: tx.backoff_db, op: ">=", limit: 8, unit: dB}
-- {id: BUD-06, text: "Pout = +16 dBm +-0.5 dB at the nominal DAC level", metric: tx.pout_error_db, op: "<=", limit: 0.5, unit: dB}
-- {id: BUD-07, text: "LO amplitude 0.8-1.2 Vpp diff", metric: "param:lo.amp_vpp_diff", op: "in", limit: [0.8, 1.2], unit: Vpp}
-- {id: BUD-08, text: "RX power <= 45 mW", metric: power.rx_mw, op: "<=", limit: 45, unit: mW}
-- {id: BUD-09, text: "TX power <= 400 mW", metric: power.tx_mw, op: "<=", limit: 400, unit: mW}
-- {id: VGA-22a, text: "LPF >= 13 dB at 20 MHz", metric: rx.lpf_att_db_20mhz, op: ">=", limit: 13, unit: dB}
-- {id: VGA-22b, text: "LPF >= 40 dB at 70 MHz", metric: rx.lpf_att_db_70mhz, op: ">=", limit: 40, unit: dB}
-- {id: VGA-22c, text: "in-band group-delay variation <= 50 ns", metric: rx.lpf_gd_var_ns, op: "<=", limit: 50, unit: ns}
-- {id: UMIX-12a, text: "BPF >= 20 dB at 12 GHz", metric: tx.bpf_att_db_12g, op: ">=", limit: 20, unit: dB}
-- {id: UMIX-12b, text: "BPF >= 25 dB at 18 GHz", metric: tx.bpf_att_db_18g, op: ">=", limit: 25, unit: dB}
-- {id: PA-18, text: "PAE >= 10 %", metric: tx.pae_pct, op: ">=", limit: 10, unit: "%"}
-- {id: LO-12, text: "DCO vtune within 0-1.1 V at f_LO", metric: lo.vtune_v, op: "in", limit: [0.0, 1.1], unit: V}
-- {id: VGA-03, text: "AC-coupling corner <= 100 kHz", metric: rx.ac_fc_hz, op: "<=", limit: 100.0e3, unit: Hz}
+- {id: SYS-06, parameter: "RX noise figure", ref: "SYS-06", text: "RX noise figure < 10 dB", metric: rx.nf_selected_db_maxgain, op: "<", limit: 10.0, unit: dB}
+- {id: BUD-01, parameter: "RX noise figure (budget)", ref: "SYS-06", text: "NF <= 7.5 dB at max gain", metric: rx.nf_selected_db_maxgain, op: "<=", limit: 7.5, unit: dB}
+- {id: BUD-02a, parameter: "RX linearity", ref: "SYS-07", text: "IP1dB >= -22 dBm at min gain", metric: rx.ip1db_dbm_mingain, op: ">=", limit: -22, unit: dBm}
+- {id: BUD-02b, parameter: "RX linearity", ref: "SYS-07", text: "IIP3 >= -12 dBm at min gain", metric: rx.iip3_dbm_mingain, op: ">=", limit: -12, unit: dBm}
+- {id: BUD-03a, parameter: "RX voltage gain", ref: "SYS-07", text: "RX gain min <= 21 dB", metric: rx.gain_db_mincode, op: "<=", limit: 21, unit: dB}
+- {id: BUD-03b, parameter: "RX voltage gain", ref: "SYS-07", text: "RX gain max >= 77 dB", metric: rx.gain_db_maxcode, op: ">=", limit: 77, unit: dB}
+- {id: BUD-03c, parameter: "AGC target", ref: "SYS-07", text: "AGC reaches 100 mVrms at -82 and -30 dBm (+-1 dB)", metric: rx.agc_error_db_worst, op: "<=", limit: 1.0, unit: dB}
+- {id: BUD-04, parameter: "RX IIP2", ref: "SYS-03", text: "IIP2 >= +35 dBm", metric: rx.iip2_dbm, op: ">=", limit: 35, unit: dBm}
+- {id: BUD-05a, parameter: "TX chain OP1dB", ref: "SYS-08", text: "TX chain OP1dB >= +24 dBm", metric: tx.op1db_dbm, op: ">=", limit: 24, unit: dBm}
+- {id: BUD-05b, parameter: "TX chain OP1dB", ref: "SYS-08", text: "pre-PA stages compress >= 2 dB after the PA", metric: tx.prepa_margin_db_min, op: ">=", limit: 2, unit: dB}
+- {id: SYS-08, parameter: "TX output power and back-off", ref: "SYS-08", text: "Pout = +16 dBm with >= 8 dB back-off", metric: tx.backoff_db, op: ">=", limit: 8, unit: dB}
+- {id: BUD-06, parameter: "TX nominal level plan", ref: "SYS-08", text: "Pout = +16 dBm +-0.5 dB at the nominal DAC level", metric: tx.pout_error_db, op: "<=", limit: 0.5, unit: dB}
+- {id: BUD-07, parameter: "LO amplitude at each mixer", ref: "SYS-03", text: "LO amplitude 0.8-1.2 Vpp diff", metric: "param:lo.amp_vpp_diff", op: "in", limit: [0.8, 1.2], unit: Vpp}
+- {id: BUD-08, parameter: "Power, RX mode", ref: "spec 3", text: "RX power <= 45 mW", metric: power.rx_mw, op: "<=", limit: 45, unit: mW}
+- {id: BUD-09, parameter: "Power, TX mode", ref: "spec 3", text: "TX power <= 400 mW", metric: power.tx_mw, op: "<=", limit: 400, unit: mW}
+- {id: VGA-22a, parameter: "LPF response", ref: "SYS-02", text: "LPF >= 13 dB at 20 MHz", metric: rx.lpf_att_db_20mhz, op: ">=", limit: 13, unit: dB}
+- {id: VGA-22b, parameter: "LPF response", ref: "SYS-02", text: "LPF >= 40 dB at 70 MHz", metric: rx.lpf_att_db_70mhz, op: ">=", limit: 40, unit: dB}
+- {id: VGA-22c, parameter: "LPF response", ref: "SYS-02", text: "in-band group-delay variation <= 50 ns", metric: rx.lpf_gd_var_ns, op: "<=", limit: 50, unit: ns}
+- {id: UMIX-12a, parameter: "Frequency / bandwidth", ref: "SYS-08", text: "BPF >= 20 dB at 12 GHz", metric: tx.bpf_att_db_12g, op: ">=", limit: 20, unit: dB}
+- {id: UMIX-12b, parameter: "Frequency / bandwidth", ref: "SYS-08", text: "BPF >= 25 dB at 18 GHz", metric: tx.bpf_att_db_18g, op: ">=", limit: 25, unit: dB}
+- {id: PA-18, parameter: "PAE", ref: "BUD-09", text: "PAE >= 10 %", metric: tx.pae_pct, op: ">=", limit: 10, unit: "%"}
+- {id: LO-12, parameter: "Frequency / bandwidth", ref: "", text: "DCO vtune within 0-1.1 V at f_LO", metric: lo.vtune_v, op: "in", limit: [0.0, 1.1], unit: V}
+- {id: LO-12b, parameter: "Frequency / bandwidth", ref: "", text: "DCO vtune in 0-1.1 V at 6.45 GHz (top of LO-12 range)", metric: lo.vtune_at_tune_max_v, op: "in", limit: [0.0, 1.1], unit: V}
+- {id: LO-12c, parameter: "Frequency / bandwidth", ref: "", text: "DCO vtune in 0-1.1 V at 5.7 GHz", metric: lo.vtune_at_tune_min_v, op: "in", limit: [0.0, 1.1], unit: V}
+- {id: VGA-03, parameter: "Input coupling", ref: "BUD-04", text: "AC-coupling corner <= 100 kHz", metric: rx.ac_fc_hz, op: "<=", limit: 100.0e3, unit: Hz}
 
 # --- block requirements: effective parameter vs. the LaTeX number (+- tolerance) --------
-- {id: LNA-13, text: "LNA gain 15 dB +-1 dB", metric: "param:rx.lna.gain_db", op: "in", limit: [14.0, 16.0], unit: dB}
-- {id: LNA-14, text: "LNA NF <= 2 dB", metric: "param:rx.lna.nf_db", op: "<=", limit: 2.0, unit: dB}
-- {id: LNA-15a, text: "LNA IIP3 >= -4 dBm", metric: "param:rx.lna.iip3_dbm", op: ">=", limit: -4.0, unit: dBm}
-- {id: LNA-15b, text: "LNA IP1dB >= -14 dBm", metric: "param:rx.lna.ip1db_dbm", op: ">=", limit: -14.0, unit: dBm}
-- {id: LNA-16, text: "LNA current <= 8 mA", metric: "param:rx.lna.current_ma", op: "<=", limit: 8.0, unit: mA}
-- {id: DMIX-13, text: "DMIX conversion gain 8 dB +-1 dB", metric: "param:rx.dmix.conv_gain_db", op: "in", limit: [7.0, 9.0], unit: dB}
-- {id: DMIX-14a, text: "DMIX noise <= 4.0 nV/rtHz", metric: "param:rx.dmix.vn_nv_rthz", op: "<=", limit: 4.0, unit: nV/rtHz}
-- {id: DMIX-14b, text: "DMIX 1/f corner <= 500 kHz", metric: "param:rx.dmix.flicker_corner_hz", op: "<=", limit: 500.0e3, unit: Hz}
-- {id: DMIX-15a, text: "DMIX IIP3 >= 0.7 V pk diff per tone", metric: "param:rx.dmix.iip3_vpk", op: ">=", limit: 0.7, unit: V pk}
-- {id: DMIX-15b, text: "DMIX IIP2 >= +35 dBm at RX input", metric: "param:rx.dmix.iip2_dbm_at_rx_input", op: ">=", limit: 35.0, unit: dBm}
-- {id: DMIX-16, text: "DMIX current <= 6 mA", metric: "param:rx.dmix.current_ma", op: "<=", limit: 6.0, unit: mA}
-- {id: VGA-13a, text: "VGA gain at code 0 = -2 dB +-1 dB", metric: "param:rx.vga.gain_min_db", op: "in", limit: [-3.0, -1.0], unit: dB}
-- {id: VGA-13b, text: "VGA step 2 dB +-0.3 dB", metric: "param:rx.vga.gain_step_db", op: "in", limit: [1.7, 2.3], unit: dB}
-- {id: VGA-14a, text: "VGA noise <= 7.0 nV/rtHz at max gain", metric: "param:rx.vga.vn_max_gain_nv_rthz", op: "<=", limit: 7.0, unit: nV/rtHz}
-- {id: VGA-14b, text: "VGA noise <= 100 nV/rtHz at min gain", metric: "param:rx.vga.vn_min_gain_nv_rthz", op: "<=", limit: 100.0, unit: nV/rtHz}
-- {id: VGA-14c, text: "VGA 1/f corner <= 200 kHz", metric: "param:rx.vga.flicker_corner_hz", op: "<=", limit: 200.0e3, unit: Hz}
-- {id: VGA-15a, text: "VGA OIP3 >= 1.6 V pk diff per tone", metric: "param:rx.vga.oip3_vpk", op: ">=", limit: 1.6, unit: V pk}
-- {id: VGA-15b, text: "VGA OP1dB >= 0.5 V pk diff", metric: "param:rx.vga.op1db_vpk", op: ">=", limit: 0.5, unit: V pk}
-- {id: VGA-16, text: "VGA current <= 10 mA (incl. LPF)", metric: "param:rx.vga.current_ma", op: "<=", limit: 10.0, unit: mA}
-- {id: VGA-22d, text: "LPF fc = 12 MHz +-10 %", metric: "param:rx.lpf.fc_hz", op: "in", limit: [10.8e6, 13.2e6], unit: Hz}
-- {id: LO-10, text: "LO amplitude 1.0 Vpp diff (0.8-1.2)", metric: "param:lo.amp_vpp_diff", op: "in", limit: [0.8, 1.2], unit: Vpp}
-- {id: LO-13, text: "DCO core K_VCO 100-300 MHz/V", metric: "param:lo.dco_kvco_hz_per_v", op: "in", limit: [100.0e6, 300.0e6], unit: Hz/V}
-- {id: LO-16, text: "LO current <= 13 mA", metric: "param:lo.current_ma", op: "<=", limit: 13.0, unit: mA}
-- {id: LO-22, text: "LO phase noise <= -110 dBc/Hz at 1 MHz", metric: "param:lo.pn_dbc_hz_at_1mhz", op: "<=", limit: -110.0, unit: dBc/Hz}
-- {id: UMIX-13, text: "UMIX gain 0 dB +-1.5 dB per wanted sideband", metric: "param:tx.umix.conv_gain_db", op: "in", limit: [-1.5, 1.5], unit: dB}
-- {id: UMIX-15, text: "UMIX OP1dB >= 0.4 V pk diff", metric: "param:tx.umix.op1db_vpk", op: ">=", limit: 0.4, unit: V pk}
-- {id: UMIX-16, text: "UMIX current <= 6 mA", metric: "param:tx.umix.current_ma", op: "<=", limit: 6.0, unit: mA}
-- {id: UMIX-22, text: "LO feedthrough <= -30 dBc", metric: "param:tx.umix.lo_ft_dbc", op: "<=", limit: -30.0, unit: dBc}
-- {id: DRV-13, text: "DRV gain 14 dB +-1.5 dB", metric: "param:tx.drv.gain_db", op: "in", limit: [12.5, 15.5], unit: dB}
-- {id: DRV-15, text: "DRV OP1dB >= 1.6 V pk diff", metric: "param:tx.drv.op1db_vpk", op: ">=", limit: 1.6, unit: V pk}
-- {id: DRV-16, text: "DRV current <= 25 mA", metric: "param:tx.drv.current_ma", op: "<=", limit: 25.0, unit: mA}
-- {id: PA-13, text: "PA gain 12 dB +-1.5 dB", metric: "param:tx.pa.gain_db", op: "in", limit: [10.5, 13.5], unit: dB}
-- {id: PA-15, text: "PA OP1dB >= +24 dBm", metric: "param:tx.pa.op1db_dbm", op: ">=", limit: 24.0, unit: dBm}
-- {id: PA-16, text: "PA current <= 175 mA", metric: "param:tx.pa.current_ma", op: "<=", limit: 175.0, unit: mA}
+- {id: LNA-13, parameter: "Gain", ref: "BUD-03", text: "LNA gain 15 dB +-1 dB", metric: "param:rx.lna.gain_db", op: "in", limit: [14.0, 16.0], unit: dB}
+- {id: LNA-14, parameter: "Noise", ref: "BUD-01", text: "LNA NF <= 2 dB", metric: "param:rx.lna.nf_db", op: "<=", limit: 2.0, unit: dB}
+- {id: LNA-15a, parameter: "Linearity", ref: "BUD-02", text: "LNA IIP3 >= -4 dBm", metric: "param:rx.lna.iip3_dbm", op: ">=", limit: -4.0, unit: dBm}
+- {id: LNA-15b, parameter: "Linearity", ref: "BUD-02", text: "LNA IP1dB >= -14 dBm", metric: "param:rx.lna.ip1db_dbm", op: ">=", limit: -14.0, unit: dBm}
+- {id: LNA-16, parameter: "Supply current", ref: "BUD-08", text: "LNA current <= 8 mA", metric: "param:rx.lna.current_ma", op: "<=", limit: 8.0, unit: mA}
+- {id: DMIX-13, parameter: "Gain", ref: "BUD-03", text: "DMIX conversion gain 8 dB +-1 dB", metric: "param:rx.dmix.conv_gain_db", op: "in", limit: [7.0, 9.0], unit: dB}
+- {id: DMIX-14a, parameter: "Noise", ref: "BUD-01", text: "DMIX noise <= 4.0 nV/rtHz", metric: "param:rx.dmix.vn_nv_rthz", op: "<=", limit: 4.0, unit: nV/rtHz}
+- {id: DMIX-14b, parameter: "Noise", ref: "BUD-01", text: "DMIX 1/f corner <= 500 kHz", metric: "param:rx.dmix.flicker_corner_hz", op: "<=", limit: 500.0e3, unit: Hz}
+- {id: DMIX-15a, parameter: "Linearity", ref: "BUD-02", text: "DMIX IIP3 >= 0.7 V pk diff per tone", metric: "param:rx.dmix.iip3_vpk", op: ">=", limit: 0.7, unit: V pk}
+- {id: DMIX-15b, parameter: "Linearity", ref: "BUD-04", text: "DMIX IIP2 >= +35 dBm at RX input", metric: "param:rx.dmix.iip2_dbm_at_rx_input", op: ">=", limit: 35.0, unit: dBm}
+- {id: DMIX-16, parameter: "Supply current", ref: "BUD-08", text: "DMIX current <= 6 mA", metric: "param:rx.dmix.current_ma", op: "<=", limit: 6.0, unit: mA}
+- {id: VGA-13a, parameter: "Gain", ref: "BUD-03", text: "VGA gain at code 0 = -2 dB +-1 dB", metric: "param:rx.vga.gain_min_db", op: "in", limit: [-3.0, -1.0], unit: dB}
+- {id: VGA-13b, parameter: "Gain", ref: "BUD-03", text: "VGA step 2 dB +-0.3 dB", metric: "param:rx.vga.gain_step_db", op: "in", limit: [1.7, 2.3], unit: dB}
+- {id: VGA-14a, parameter: "Noise", ref: "BUD-01", text: "VGA noise <= 7.0 nV/rtHz at max gain", metric: "param:rx.vga.vn_max_gain_nv_rthz", op: "<=", limit: 7.0, unit: nV/rtHz}
+- {id: VGA-14b, parameter: "Noise", ref: "BUD-01", text: "VGA noise <= 100 nV/rtHz at min gain", metric: "param:rx.vga.vn_min_gain_nv_rthz", op: "<=", limit: 100.0, unit: nV/rtHz}
+- {id: VGA-14c, parameter: "Noise", ref: "BUD-01", text: "VGA 1/f corner <= 200 kHz", metric: "param:rx.vga.flicker_corner_hz", op: "<=", limit: 200.0e3, unit: Hz}
+- {id: VGA-15a, parameter: "Linearity", ref: "BUD-02", text: "VGA OIP3 >= 1.6 V pk diff per tone", metric: "param:rx.vga.oip3_vpk", op: ">=", limit: 1.6, unit: V pk}
+- {id: VGA-15b, parameter: "Linearity", ref: "BUD-02", text: "VGA OP1dB >= 0.5 V pk diff", metric: "param:rx.vga.op1db_vpk", op: ">=", limit: 0.5, unit: V pk}
+- {id: VGA-16, parameter: "Supply current", ref: "BUD-08", text: "VGA current <= 10 mA (incl. LPF)", metric: "param:rx.vga.current_ma", op: "<=", limit: 10.0, unit: mA}
+- {id: VGA-22d, parameter: "LPF response", ref: "SYS-02", text: "LPF fc = 12 MHz +-10 %", metric: "param:rx.lpf.fc_hz", op: "in", limit: [10.8e6, 13.2e6], unit: Hz}
+- {id: LO-10, parameter: "LO amplitude", ref: "BUD-07", text: "LO amplitude 1.0 Vpp diff (0.8-1.2)", metric: "param:lo.amp_vpp_diff", op: "in", limit: [0.8, 1.2], unit: Vpp}
+- {id: LO-13, parameter: "Gain", ref: "", text: "DCO core K_VCO 100-300 MHz/V", metric: "param:lo.dco_kvco_hz_per_v", op: "in", limit: [100.0e6, 300.0e6], unit: Hz/V}
+- {id: LO-16, parameter: "Supply current", ref: "spec 3", text: "LO current <= 13 mA", metric: "param:lo.current_ma", op: "<=", limit: 13.0, unit: mA}
+- {id: LO-22, parameter: "Phase noise", ref: "SYS-02, SYS-06", text: "LO phase noise <= -110 dBc/Hz at 1 MHz", metric: "param:lo.pn_dbc_hz_at_1mhz", op: "<=", limit: -110.0, unit: dBc/Hz}
+- {id: UMIX-13, parameter: "Gain", ref: "BUD-06", text: "UMIX gain 0 dB +-1.5 dB per wanted sideband", metric: "param:tx.umix.conv_gain_db", op: "in", limit: [-1.5, 1.5], unit: dB}
+- {id: UMIX-15, parameter: "Linearity", ref: "BUD-05", text: "UMIX OP1dB >= 0.4 V pk diff", metric: "param:tx.umix.op1db_vpk", op: ">=", limit: 0.4, unit: V pk}
+- {id: UMIX-16, parameter: "Supply current", ref: "BUD-09", text: "UMIX current <= 6 mA", metric: "param:tx.umix.current_ma", op: "<=", limit: 6.0, unit: mA}
+- {id: UMIX-22, parameter: "Spurious output", ref: "SYS-08", text: "LO feedthrough <= -30 dBc", metric: "param:tx.umix.lo_ft_dbc", op: "<=", limit: -30.0, unit: dBc}
+- {id: DRV-13, parameter: "Gain", ref: "BUD-06", text: "DRV gain 14 dB +-1.5 dB", metric: "param:tx.drv.gain_db", op: "in", limit: [12.5, 15.5], unit: dB}
+- {id: DRV-15, parameter: "Linearity", ref: "BUD-05", text: "DRV OP1dB >= 1.6 V pk diff", metric: "param:tx.drv.op1db_vpk", op: ">=", limit: 1.6, unit: V pk}
+- {id: DRV-16, parameter: "Supply current", ref: "BUD-09", text: "DRV current <= 25 mA", metric: "param:tx.drv.current_ma", op: "<=", limit: 25.0, unit: mA}
+- {id: PA-13, parameter: "Gain", ref: "BUD-06", text: "PA gain 12 dB +-1.5 dB", metric: "param:tx.pa.gain_db", op: "in", limit: [10.5, 13.5], unit: dB}
+- {id: PA-15, parameter: "Linearity", ref: "SYS-08, BUD-05", text: "PA OP1dB >= +24 dBm", metric: "param:tx.pa.op1db_dbm", op: ">=", limit: 24.0, unit: dBm}
+- {id: PA-16, parameter: "Supply current", ref: "BUD-09", text: "PA current <= 175 mA", metric: "param:tx.pa.current_ma", op: "<=", limit: 175.0, unit: mA}

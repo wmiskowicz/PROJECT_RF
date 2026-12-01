@@ -39,7 +39,13 @@ def test_close_tones_collide(ps) -> None:  # noqa: ANN001
 
 
 def test_tx_plan(ps) -> None:  # noqa: ANN001
-    tp = tx_tone_plan(ps, 1e6, 1.5e6)
+    tp = tx_tone_plan(ps, *DEFAULT_PAIR_HZ)
     names = {p.name for p in tp.products}
-    assert {"LO+f1", "LO−f1", "LO feedthrough", "2·LO"} <= names
-    assert tp.ok
+    assert {"LO+f1", "LO−f1", "LO+|f2−f1|", "LO+2f1", "LO feedthrough", "2·LO"} <= names
+    assert tp.ok, [f.message for f in tp.flags]
+
+
+def test_tx_plan_collision(ps) -> None:  # noqa: ANN001
+    # BB 1 / 1.5 MHz: IM3 2f2−f1 = 2 MHz lands on HD2 2f1 = 2 MHz
+    tp = tx_tone_plan(ps, 1e6, 1.5e6)
+    assert any({"LO+(2f2−f1)", "LO+2f1"} == set(f.products) for f in tp.flags)

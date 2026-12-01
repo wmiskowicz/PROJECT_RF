@@ -53,11 +53,14 @@ def rms_phase_error(
 
 
 def lo_budget(ps: ParamSet) -> LoBudget:
-    """DCO settings at ``lo.f_hz`` and the phase-noise EVM limit ``EVM ≈ φ_rms``."""
+    """DCO settings at ``lo.f_hz`` and at the LO-12 band edges, and the phase-noise EVM limit
+    ``EVM ≈ φ_rms``. vtune is monotonic in f between codes, so the band edges bound the range."""
     from trxsim.params.schema import effective
 
     lo = effective(ps.lo)
     code, vtune, f_res = dco_settings(lo)
+    vt_min = dco_settings(lo, lo.tune_min_hz)[1]
+    vt_max = dco_settings(lo, lo.tune_max_hz)[1]
     if lo.enabled and not lo.ideal:
         phi = rms_phase_error(lo.pn_dbc_hz_at_1mhz, lo.pn_floor_dbc_hz)
     else:
@@ -69,6 +72,9 @@ def lo_budget(ps: ParamSet) -> LoBudget:
         f_res_hz=f_res,
         vtune_in_range=VTUNE_MIN_V <= vtune <= VTUNE_MAX_V,
         f_in_tune_range=lo.tune_min_hz <= lo.f_hz <= lo.tune_max_hz,
+        vtune_at_tune_min_v=vt_min,
+        vtune_at_tune_max_v=vt_max,
+        tune_range_ok=all(VTUNE_MIN_V <= v <= VTUNE_MAX_V for v in (vt_min, vt_max)),
         phase_rms_rad=phi,
         phase_rms_deg=math.degrees(phi),
         evm_limit_pct=100.0 * phi,

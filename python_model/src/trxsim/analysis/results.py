@@ -248,6 +248,9 @@ class LoBudget(_Dict):
     f_res_hz: float
     vtune_in_range: bool             # 0 … 1.1 V
     f_in_tune_range: bool            # tune_min_hz … tune_max_hz
+    vtune_at_tune_min_v: float       # DCO vtune needed at tune_min_hz (LO-12 range)
+    vtune_at_tune_max_v: float       # DCO vtune needed at tune_max_hz
+    tune_range_ok: bool              # both band edges reachable with vtune in 0 … 1.1 V
     phase_rms_rad: float             # integrated 10 kHz … 10 MHz
     phase_rms_deg: float
     evm_limit_pct: float             # ≈ φ_rms
@@ -291,6 +294,8 @@ class ReqResult(_Dict):
     margin: float | None
     status: Status
     metric: str = ""
+    parameter: str = ""     # short parameter name (\req second argument), e.g. "RX linearity"
+    ref: str = ""           # parent requirement(s), e.g. "SYS-08"
 
 
 @dataclass(frozen=True)
@@ -306,20 +311,22 @@ class BudgetResults(_Dict):
     def metrics(self) -> dict[str, float]:
         """Flat dict of the scalar results, keyed ``"rx.nf_selected_db_maxgain"`` etc.
 
-        These keys are the ``metric`` names of the requirement file (PLAN.md §9).
-        Booleans become 0/1.
+        These keys are the ``metric`` names of the requirement file (PLAN.md §9) and the
+        Y choices of the sweeps. Nested result objects are flattened too
+        (``"rx.noise.nf_ssb_folded_db"``, ``"rx.linearity.iip3_dbm"`` at the operating code);
+        tuples (tables) are skipped. Booleans become 0/1.
         """
         out: dict[str, float] = {}
-        for prefix, obj in (("rx", self.rx), ("tx", self.tx), ("lo", self.lo), ("power", self.power)):
+
+        def walk(prefix: str, obj: Any) -> None:
             for f in dataclasses.fields(obj):
                 v = getattr(obj, f.name)
-                if isinstance(v, bool):
-                    out[f"{prefix}.{f.name}"] = float(v)
-                elif isinstance(v, (int, float)):
-                    out[f"{prefix}.{f.name}"] = float(v)
+                key = f"{prefix}.{f.name}"
+                if isinstance(v, (bool, int, float)):
+                    out[key] = float(v)
+                elif dataclasses.is_dataclass(v) and not isinstance(v, type):
+                    walk(key, v)
+
+        for prefix, obj in (("rx", self.rx), ("tx", self.tx), ("lo", self.lo), ("power", self.power)):
+            walk(prefix, obj)
         return out
-
-
-def finite_or_none(x: float) -> float | None:
-    """``None`` for nan, the value otherwise (inf is kept)."""
-    return None if x is None or (isinstance(x, float) and math.isnan(x)) else x

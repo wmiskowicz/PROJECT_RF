@@ -320,7 +320,7 @@ def rx_budget(ps: ParamSet, pin_dbm: float | None = None, code: int | None = Non
     at that Pin) select the operating point of ``noise``, ``linearity`` and ``snr_db``.
     The requirement metrics use max gain (``code_max``, noise) and min gain (code 0,
     linearity). The level plan has the columns −82 / −30 / −22 dBm (from the system
-    numbers) and the user Pin.
+    numbers; the −22 dBm column keeps the code of −30 dBm, as integrator.tex) and the user Pin.
     """
     eff = effective_set(ps)
     sysp = eff.system
@@ -334,12 +334,16 @@ def rx_budget(ps: ParamSet, pin_dbm: float | None = None, code: int | None = Non
     lin = _linearity(eff, c)
     lin_min = _linearity(eff, 0)
 
-    pins = [sysp.rx_pin_min_dbm, sysp.rx_pin_max_dbm, sysp.rx_p1db_target_dbm, pin]
-    plan = rx_level_plan(ps, pins, code=None)
-    if code is not None:  # the user column uses the forced code
-        user = _column(eff, ps, pin, code, False, 1.0e6)
-        plan = LevelPlan(columns=plan.columns[:-1] + (user,), include_lpf_at_tone=False,
-                         tone_offset_hz=1.0e6)
+    # Columns as in integrator.tex: Pin min and max with their AGC codes, the P1dB target
+    # with the gain still set for Pin max, and the user Pin with its code.
+    code_pmax = select_code(ps, sysp.rx_pin_max_dbm)
+    cols = (
+        _column(eff, ps, sysp.rx_pin_min_dbm, None, False, 1.0e6),
+        _column(eff, ps, sysp.rx_pin_max_dbm, None, False, 1.0e6),
+        _column(eff, ps, sysp.rx_p1db_target_dbm, code_pmax, False, 1.0e6),
+        _column(eff, ps, pin, code, False, 1.0e6),
+    )
+    plan = LevelPlan(columns=cols, include_lpf_at_tone=False, tone_offset_hz=1.0e6)
 
     lpf = eff.rx.lpf
     att = -filters.lpf_mag_db(lpf, [20e6, 70e6, BAND_EDGE_HZ])

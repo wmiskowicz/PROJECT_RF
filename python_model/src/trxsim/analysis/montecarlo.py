@@ -3,6 +3,11 @@
 Every field ``x`` that has a tolerance field (metadata ``tol_of="x"``) is drawn uniformly
 in ``x ± tol`` (or Gaussian with σ = tol/3). Only the ``tol_of`` metadata is used to find
 the pairs.
+
+The draws are written into the blocks' ``measured`` dicts (``source="measured"``), not into
+the budget fields: a fabricated chip deviates from the budget, while the AGC law (like
+wifi_controller.va) still uses the budget gains. Existing measured values are kept as the
+nominal of the draw.
 """
 
 from __future__ import annotations
@@ -46,7 +51,10 @@ def tolerance_pairs(ps: ParamSet) -> list[TolPair]:
     for p in paths.numeric_paths(ps):
         if p.tol_of:
             base = p.path.rsplit(".", 1)[0] + "." + p.tol_of
-            out.append(TolPair(base, float(paths.get(ps, base)), p.value))
+            meas = paths.get(ps, p.path.rsplit(".", 1)[0] + ".measured." + p.tol_of)
+            src = paths.get(ps, p.path.rsplit(".", 1)[0] + ".source")
+            nominal = meas if (meas is not None and src == "measured") else paths.get(ps, base)
+            out.append(TolPair(base, float(nominal), p.value))
     return out
 
 
@@ -76,9 +84,12 @@ def run(
     met = {r.id: 0 for r in reqs}
     all_met = 0
     for k in range(n):  # loop over Monte Carlo runs (allowed, PLAN.md §0 rule 5)
-        psk = ps
+        psk = ps.model_copy(deep=True)
         for j, p in enumerate(pairs):
-            psk = paths.set_value(psk, p.path, float(draws[k, j]))
+            blk = paths.get(psk, p.path.rsplit(".", 1)[0])
+            keep = blk.measured if blk.source == "measured" else {}  # ignore stale entries
+            blk.measured = {**keep, p.path.rsplit(".", 1)[1]: float(draws[k, j])}
+            blk.source = "measured"
         res = compute_budget(psk)
         for key, v in res.metrics().items():
             data.setdefault(key, []).append(v)

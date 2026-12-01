@@ -1,21 +1,27 @@
-"""Signal containers and node names of the simulator (PLAN.md §2, §8.2).
+"""Frozen interface of the simulator: signals, results, stimuli, node names (PLAN.md §8).
 
-FROZEN after the tag ``phase2-freeze``: ``Signal``, ``SimResult``, ``NODES``,
-``INTERFACE_ALIASES`` and the signatures of ``run_rx`` / ``run_tx`` (defined in
-:mod:`trxsim.sim.engine`)::
+FROZEN after the tag ``phase2-freeze`` (only the main session changes this file):
+``Signal``, ``SimResult``, ``RxStimulus``, ``TxStimulus``, ``ProgressFn``, ``SimCancelled``,
+``NODES``, ``INTERFACE_ALIASES`` and the signatures of ``run_rx`` / ``run_tx``, which are
+implemented in :mod:`trxsim.sim.engine` and must keep exactly this form::
 
-    run_rx(ps: ParamSet, stim: RxStimulus, probes: set[str] | None = None) -> SimResult
-    run_tx(ps: ParamSet, stim: TxStimulus, probes: set[str] | None = None) -> SimResult
+    run_rx(ps: ParamSet, stim: RxStimulus, probes: set[str] | None = None,
+           progress: ProgressFn | None = None) -> SimResult
+    run_tx(ps: ParamSet, stim: TxStimulus, probes: set[str] | None = None,
+           progress: ProgressFn | None = None) -> SimResult
 
-``probes=None`` records every node of the chain.
+``probes=None`` records every node of the chain. ``progress(block, fraction)`` is called
+once per block (``fraction`` in 0 … 1); when it returns ``False`` the run stops and raises
+:class:`SimCancelled`. Signal generators for the stimuli live in ``sim/stimulus.py``.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Callable, Literal
 
 import numpy as np
+from pydantic import BaseModel, ConfigDict
 
 Domain = Literal["rf", "bb", "digital"]
 
@@ -76,3 +82,64 @@ class SimResult:
 
     signals: dict[str, Signal] = field(default_factory=dict)
     meta: dict[str, Any] = field(default_factory=dict)
+
+
+#: Progress callback: ``(block_name, fraction 0…1) -> keep_running``.
+ProgressFn = Callable[[str, float], bool]
+
+
+class SimCancelled(RuntimeError):
+    """Raised by ``run_rx`` / ``run_tx`` when the progress callback returns ``False``."""
+
+
+# =========================================================================================
+# Stimuli (PLAN.md §8.4). Saved with the GUI session, not with the parameter set.
+# =========================================================================================
+
+class _Stim(BaseModel):
+    """Fields common to RX and TX stimuli."""
+
+    model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+    modulation: Literal["qpsk", "qam16", "qam64", "ofdm"] = "qam16"
+    symbol_rate_hz: float = 10.0e6      # single carrier, <= 16 MS/s
+    rrc_alpha: float = 0.25
+    n_symbols: int = 0                  # 0 = as many as fit in t_meas
+    seed: int | None = None             # None = ps.sim.seed
+
+
+class RxStimulus(_Stim):
+    """RX stimulus at the antenna pin. Frequencies are offsets from the LO (snapped to 1/t_meas).
+
+    - ``tone``: ``pin_dbm`` at ``offset_hz``.
+    - ``two_tone``: ``pin_dbm`` per tone at ``offset_hz`` (Δ1) and ``offset2_hz`` (Δ2).
+    - ``tone_plus_blocker``: wanted tone + blocker of ``blocker_dbm`` at ``blocker_offset_hz``
+      (image test: ``blocker_offset_hz = −offset_hz``).
+    - ``modulated``: single carrier (RRC) or OFDM-like at average power ``pin_dbm``,
+      centred at ``offset_hz``.
+    - ``noise_only``: no signal (NF measurement).
+    """
+
+    kind: Literal["tone", "two_tone", "tone_plus_blocker", "modulated", "noise_only"] = "tone"
+    pin_dbm: float = -60.0
+    offset_hz: float = 1.0e6
+    offset2_hz: float = 4.0e6
+    blocker_dbm: float = -40.0
+    blocker_offset_hz: float = -1.0e6
+    include_source_noise: bool = True
+    vga_code: int | None = None         # None = the parameter set's manual/AGC code
+
+
+class TxStimulus(_Stim):
+    """TX baseband stimulus at the DAC output (differential peak volts).
+
+    - ``tone``: ``amp_vpk`` at ``f_bb_hz`` (``amp_vpk=None`` = the nominal DAC level).
+    - ``two_tone``: ``amp_vpk`` per tone at ``f_bb_hz`` and ``f2_bb_hz``.
+    - ``modulated``: RMS level ``level_vrms`` (None = nominal DAC level), centred at ``f_bb_hz``.
+    """
+
+    kind: Literal["tone", "two_tone", "modulated"] = "tone"
+    amp_vpk: float | None = None
+    level_vrms: float | None = None
+    f_bb_hz: float = 1.0e6
+    f2_bb_hz: float = 1.5e6

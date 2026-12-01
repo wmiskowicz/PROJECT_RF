@@ -28,6 +28,8 @@ class Requirement:
     op: str
     limit: float | tuple[float, float]
     unit: str
+    parameter: str = ""
+    ref: str = ""
 
 
 def _parse(rows: list[dict], origin: str) -> list[Requirement]:
@@ -45,7 +47,8 @@ def _parse(rows: list[dict], origin: str) -> list[Requirement]:
             else:
                 limit = float(lim)
             req = Requirement(id=str(r["id"]), text=str(r["text"]), metric=str(r["metric"]),
-                              op=op, limit=limit, unit=str(r.get("unit", "")))
+                              op=op, limit=limit, unit=str(r.get("unit", "")),
+                              parameter=str(r.get("parameter", "")), ref=str(r.get("ref", "")))
         except (KeyError, TypeError, ValueError) as err:
             raise ValueError(f"{origin}: row {i + 1}: {err}") from None
         if req.id in seen:
@@ -92,11 +95,14 @@ def status_of(value: float, op: str, limit: float | tuple[float, float]) -> Stat
     return "met" if ok else "not met"
 
 
-def metric_value(ps: ParamSet, metrics: dict[str, float], metric: str) -> float | None:
-    """Value of a metric key, or of ``param:<path>`` (effective value). ``None`` if missing."""
+def metric_value(eff: ParamSet, metrics: dict[str, float], metric: str) -> float | None:
+    """Value of a metric key, or of ``param:<path>`` read from the **effective** set ``eff``.
+
+    ``None`` if missing.
+    """
     if metric.startswith("param:"):
         try:
-            v = paths.get(effective_set(ps), metric[len("param:"):])
+            v = paths.get(eff, metric[len("param:"):])
         except KeyError:
             return None
         return None if v is None or isinstance(v, (str, bool)) else float(v)
@@ -115,9 +121,10 @@ def evaluate(
     reqs = load_requirements() if reqs is None else list(reqs)
     waived_set = set(waived)
     metrics = results.metrics()
+    eff = effective_set(ps)
     out: list[ReqResult] = []
     for r in reqs:
-        v = metric_value(ps, metrics, r.metric)
+        v = metric_value(eff, metrics, r.metric)
         if v is None:
             margin, status = None, "open"
         else:
@@ -126,5 +133,6 @@ def evaluate(
         if r.id in waived_set:
             status = "waived"
         out.append(ReqResult(id=r.id, text=r.text, value=v, limit=r.limit, op=r.op, unit=r.unit,
-                             margin=margin, status=status, metric=r.metric))
+                             margin=margin, status=status, metric=r.metric,
+                             parameter=r.parameter, ref=r.ref))
     return out

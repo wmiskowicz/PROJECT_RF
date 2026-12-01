@@ -45,7 +45,10 @@ def group_delay(zpk: Zpk, f_hz: ArrayLike) -> np.ndarray:
         if r.size == 0:
             return np.zeros(w.shape[0])
         s, wr = r.real[None, :], r.imag[None, :]
-        return np.sum(-s / (s * s + (w - wr) ** 2), axis=1)
+        den = s * s + (w - wr) ** 2
+        # a root on the jω axis (σ = 0) adds no delay; avoid 0/0 at ω = ω_r
+        q = np.divide(-s * np.ones_like(den), den, out=np.zeros_like(den), where=den > 0)
+        return np.sum(q, axis=1)
 
     return term(np.asarray(p, dtype=complex)) - term(np.asarray(z, dtype=complex))
 
@@ -56,7 +59,8 @@ def lpf_zpk(p: LpfParams) -> Zpk:
     """Analog LPF prototype with 0 dB passband gain.
 
     ``butter`` and ``bessel`` (``norm="mag"``) have −3 dB at ``fc_hz``; ``cheby1`` has the
-    ripple-band edge at ``fc_hz`` and its DC gain normalised to 0 dB.
+    ripple-band edge at ``fc_hz`` and its passband **peak** at 0 dB (scipy default; for an even
+    order the DC gain is then −ripple_db).
     """
     wc = 2.0 * math.pi * p.fc_hz
     if p.type == "butter":
@@ -65,7 +69,6 @@ def lpf_zpk(p: LpfParams) -> Zpk:
         z, pl, k = signal.bessel(p.order, wc, analog=True, output="zpk", norm="mag")
     else:
         z, pl, k = signal.cheby1(p.order, p.ripple_db, wc, analog=True, output="zpk")
-        k = k / abs(response((z, pl, k), [0.0])[0])
     return np.asarray(z), np.asarray(pl), float(k)
 
 

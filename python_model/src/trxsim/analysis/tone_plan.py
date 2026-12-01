@@ -113,8 +113,8 @@ def rx_tone_plan(ps: ParamSet, d1_hz: float, d2_hz: float, t_meas_s: float | Non
 def tx_tone_plan(ps: ParamSet, f1_hz: float, f2_hz: float, t_meas_s: float | None = None) -> TonePlan:
     """Product map of a TX two-tone test with BB tones f1, f2 (RF lines around the LO).
 
-    Lists both sidebands of each tone (no I/Q), IM3 sidebands, LO feedthrough and the
-    LO harmonics 2·LO and 3·LO. Collisions use the same ``2·bin`` rule.
+    Lists both sidebands of each tone (no I/Q), IM3 and BB-IM2/HD2 sidebands, LO feedthrough
+    and the LO harmonics 2·LO and 3·LO. Collisions use the same ``2·bin`` rule.
     """
     eff = effective_set(ps)
     t = eff.sim.t_meas_s if t_meas_s is None else t_meas_s
@@ -127,6 +127,9 @@ def tx_tone_plan(ps: ParamSet, f1_hz: float, f2_hz: float, t_meas_s: float | Non
         Product("LO+f2", lo + f2, "sideband", "rf"), Product("LO−f2", lo - f2, "sideband", "rf"),
         Product("LO+(2f1−f2)", lo + im_a, "im3", "rf"), Product("LO−(2f1−f2)", lo - im_a, "im3", "rf"),
         Product("LO+(2f2−f1)", lo + im_b, "im3", "rf"), Product("LO−(2f2−f1)", lo - im_b, "im3", "rf"),
+        Product("LO+|f2−f1|", lo + abs(f2 - f1), "im2", "rf"), Product("LO−|f2−f1|", lo - abs(f2 - f1), "im2", "rf"),
+        Product("LO+2f1", lo + 2 * f1, "hd2", "rf"), Product("LO−2f1", lo - 2 * f1, "hd2", "rf"),
+        Product("LO+2f2", lo + 2 * f2, "hd2", "rf"), Product("LO−2f2", lo - 2 * f2, "hd2", "rf"),
         Product("LO feedthrough", lo, "lo", "rf"),
         Product("2·LO", 2 * lo, "lo", "rf"), Product("3·LO", 3 * lo, "lo", "rf"),
     ]

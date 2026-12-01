@@ -113,8 +113,10 @@ def tx_budget(ps: ParamSet) -> TxBudget:
     pa_dbm = pa.op1db_dbm if _active(pa) else INF
 
     def margin(ref_vpk: float) -> float:
-        ref_dbm = float(units.vpk_to_dbm(ref_vpk, z0)) if math.isfinite(ref_vpk) else INF
-        return INF if not math.isfinite(ref_dbm) else ref_dbm - pa_dbm
+        # a stage without compression, or a PA without compression, never limits: +inf
+        if not (math.isfinite(ref_vpk) and math.isfinite(pa_dbm)):
+            return INF
+        return float(units.vpk_to_dbm(ref_vpk, z0)) - pa_dbm
 
     margins = tuple(
         StageMargin(block=b, op1db_ant_dbm=float(units.vpk_to_dbm(r, z0)) if math.isfinite(r) else INF,

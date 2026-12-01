@@ -109,6 +109,17 @@ def _json_default(o: Any) -> Any:
     return str(o)
 
 
+def _finite(o: Any) -> Any:
+    """Replace ±inf / nan by ``None`` (standard JSON has no Infinity)."""
+    if isinstance(o, float) and not math.isfinite(o):
+        return None
+    if isinstance(o, dict):
+        return {k: _finite(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_finite(v) for v in o]
+    return o
+
+
 def cmd_budget(args: argparse.Namespace) -> int:
     """``trxsim budget``: analytic budget and requirement table."""
     ps = io.load(args.params) if args.params else io.load_default()
@@ -123,7 +134,8 @@ def cmd_budget(args: argparse.Namespace) -> int:
         payload = {"version": __version__, "params": str(args.params or "default"),
                    "metrics": res.metrics(), "requirements": [r.to_dict() for r in rr],
                    "budget": res.to_dict()}
-        out.write_text(json.dumps(payload, indent=2, default=_json_default), encoding="utf-8")
+        out.write_text(json.dumps(_finite(payload), indent=2, default=_json_default, allow_nan=False),
+                       encoding="utf-8")
         print(f"JSON written to {out}")
     return 0
 

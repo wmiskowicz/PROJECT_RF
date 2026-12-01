@@ -8,6 +8,9 @@ generalised to the parameters of the set:
     G_vga_needed = 20log10(target_vpk / Vpin_pk) − G_lna − G_dmix
     code = clamp(floor((G_vga_needed − gain_min_db)/gain_step_db + 0.5), 0, code_max)
 
+With the defaults the two laws agree except in a 0.01 dB window just below each odd
+integer Pin: the target 100 mVrms is −16.99 dBV, the va constant −28 assumes −17 dBV.
+
 The controller is designed from the **budget** gains (it cannot know a measured spread),
 so the AGC law reads the budget values (not :func:`effective`). The level that results with
 the effective gains is then compared with the target (BUD-03c).

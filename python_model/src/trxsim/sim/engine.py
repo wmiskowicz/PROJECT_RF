@@ -6,21 +6,17 @@ The signatures below are frozen (see :mod:`trxsim.sim.signal`). Until Phase 3 th
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
-
 from trxsim.params.schema import ParamSet
-from trxsim.sim.signal import SimResult
-
-if TYPE_CHECKING:  # stimulus.py is written in Phase 3
-    RxStimulus = Any
-    TxStimulus = Any
+from trxsim.sim.signal import ProgressFn, RxStimulus, SimResult, TxStimulus
 
 
-def run_rx(ps: ParamSet, stim: "RxStimulus", probes: set[str] | None = None) -> SimResult:
-    """Run the RX chain ``rx_in → … → adc_out`` with a stimulus; record ``probes`` (all if None)."""
+def run_rx(ps: ParamSet, stim: RxStimulus, probes: set[str] | None = None,
+           progress: ProgressFn | None = None) -> SimResult:
+    """Run the RX chain ``rx_in → … → adc_out``; record ``probes`` (all nodes if None)."""
     raise NotImplementedError("the RX simulator is built in Phase 3")
 
 
-def run_tx(ps: ParamSet, stim: "TxStimulus", probes: set[str] | None = None) -> SimResult:
-    """Run the TX chain ``dac_out → … → tx_out`` with a stimulus; record ``probes`` (all if None)."""
+def run_tx(ps: ParamSet, stim: TxStimulus, probes: set[str] | None = None,
+           progress: ProgressFn | None = None) -> SimResult:
+    """Run the TX chain ``dac_out → … → tx_out``; record ``probes`` (all nodes if None)."""
     raise NotImplementedError("the TX simulator is built in Phase 3")
