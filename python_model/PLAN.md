@@ -388,7 +388,7 @@ tx:
     fs_hz: 160.0e6
     bits: 10
     fs_vpp_diff: 1.0
-    level_vrms_diff: 0.07        # BUD-06 (= 0.1 V pk CW)
+    level_vrms_diff: 0.0707107   # BUD-06 (= 0.1 V pk CW)
     cm_v: 0.55
     cm_tol_v: 0.05
     rs_diff_ohm: 200.0

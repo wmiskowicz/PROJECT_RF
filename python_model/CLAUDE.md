@@ -53,4 +53,4 @@ then GUI) and runs the full test suite after each merge.
 Update this list at the end of each phase (one line: phase, date, commit, notes).
 - Phase 0, 2026-12-01, 1476fa4: skeleton, pyproject (data folders mapped to trxsim.presets/.requirements), README. Reviewed.
 - Phase 1, 2026-12-01, 0ad2c4e: units, schema, preset, YAML I/O (YAML 1.2 floats), paths, effective(). Reviewed, findings fixed.
-- Phase 2, 2026-12-01, branch `trxsim` (commit after d3897bc): analytic engine, req_v0_4.yaml, `trxsim budget`, frozen sim interface in sim/signal.py. Reviewed, findings fixed. NOT tagged `phase2-freeze`: golden Pout/PAE fail because preset DAC 0.07 Vrms = 0.0990 V pk ≠ 0.1 V pk (owner decision pending).
+- Phase 2, 2026-12-01, branch `trxsim` (commit after d3897bc): analytic engine, req_v0_4.yaml, `trxsim budget`, frozen sim interface in sim/signal.py. Reviewed, findings fixed. DAC level set to 0.0707107 V rms (= 0.1 V pk, owner decision); 101 tests green; tagged `phase2-freeze`.

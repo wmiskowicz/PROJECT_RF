@@ -294,7 +294,7 @@ class DacParams(BlockBase):
     fs_hz: float = P(160.0e6, unit="Hz", label="Sample rate", group="Frequency")
     bits: int = P(10, unit="", label="Resolution", group="Model", decimals=0)
     fs_vpp_diff: float = P(1.0, unit="Vpp", label="Full scale", group="Linearity")
-    level_vrms_diff: float = P(0.07, unit="V rms", label="Nominal level", group="Gain", req="BUD-06")
+    level_vrms_diff: float = P(0.0707107, unit="V rms", label="Nominal level", group="Gain", req="BUD-06")
     cm_v: float = P(0.55, unit="V", label="Common mode", group="Interface")
     cm_tol_v: float = P(0.05, unit="V", label="CM tolerance", group="Interface", tol_of="cm_v")
     rs_diff_ohm: float = P(200.0, unit="Ω", label="Source R (diff.)", group="Interface")

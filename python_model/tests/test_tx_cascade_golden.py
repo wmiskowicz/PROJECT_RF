@@ -58,7 +58,7 @@ def test_spurs(ps) -> None:  # noqa: ANN001
 
 def test_dac_peak(ps) -> None:  # noqa: ANN001
     tx = tx_budget(ps)
-    assert tx.dac_peak_vpk == pytest.approx(0.07 * math.sqrt(2) * 10 ** 0.5)
+    assert tx.dac_peak_vpk == pytest.approx(0.1 * 10 ** 0.5, rel=1e-6)
     assert tx.dac_peak_headroom_db > 0
 
 
