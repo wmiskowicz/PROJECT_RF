@@ -291,14 +291,12 @@ class WaveformView(QWidget):
             t = sig.t
             c = self.time_plot.plot(t, sig.data, pen=pen, name=f"{node} (V)")
             c.setDownsampling(auto=True, method="peak")
-            c.setClipToView(True)
             self._curves["time"].append((node, t, sig.data))
             if self.env_check.isChecked() and sig.domain == "rf":
                 env = envelope(sig)
                 ce = self.time_plot.plot(t, env, pen=pg.mkPen(colour, width=1, style=Qt.PenStyle.DashLine),
                                          name=f"{node} env (V)")
                 ce.setDownsampling(auto=True, method="peak")
-                ce.setClipToView(True)
                 self._curves["time"].append((f"{node} env", t, env))
             unit = spectrum_unit(node)
             units_used.add(unit)
@@ -311,15 +309,34 @@ class WaveformView(QWidget):
             name = f"{node} ({UNIT_TEXT[unit]})"
             cs = self.spec_plot.plot(f_p, db_p, pen=pen, name=name)
             cs.setDownsampling(auto=True, method="peak")
-            cs.setClipToView(True)
             self._curves["spectrum"].append((name, f_p, db_p))
             if self.marker_check.isChecked() and k == 0:
                 self._add_markers(node, sig, f_p, db_p, colour)
         self.spec_plot.setLabel("left", "level" if len(units_used) != 1 else UNIT_TEXT[next(iter(units_used))])
         self.rbw_label.setText(f"RBW {rbw:.4g} Hz" if rbw else "")
+        self._fit_x(self.time_plot, [(x, y) for _n, x, y in self._curves["time"]])
         if span is not None:
             self.spec_plot.setXRange(*span, padding=0)
+            self.spec_plot.enableAutoRange(axis="y")
+        else:
+            self._fit_x(self.spec_plot, [(x, y) for _n, x, y in self._curves["spectrum"]])
         self._draw_constellation(res)
+
+    @staticmethod
+    def _fit_x(plot: pg.PlotWidget, curves: list[tuple[np.ndarray, np.ndarray]]) -> None:
+        """Set the X range to the data, then auto-range Y.
+
+        Auto-downsampling picks its factor from the current view. With a view far wider than the
+        data (the [0, 1] s start-up view vs a µs record) the factor exceeds the point count, no
+        point is drawn and auto-range never recovers, so X is set from the data, not the view.
+        No ``setClipToView`` for the same reason.
+        """
+        xs = [x for x, _y in curves if x.size]
+        if xs:
+            lo, hi = min(float(np.min(x)) for x in xs), max(float(np.max(x)) for x in xs)
+            if hi > lo:
+                plot.setXRange(lo, hi, padding=0)
+        plot.enableAutoRange(axis="y")
 
     def _add_markers(self, node: str, sig: Signal, f_p: np.ndarray, db_p: np.ndarray, colour: str) -> None:
         assert self.result is not None

@@ -308,3 +308,24 @@ def test_wanted_frequency_uses_abs_at_baseband():
     assert wanted_frequency(m, "adc_in", "bb") == 1e6
     assert wanted_frequency(m, "adc_out", "digital") == 1e6
     assert wanted_frequency(m, "lna_out", "rf") == 6e9 - 1e6
+
+
+def test_waveform_plots_draw_points_for_microsecond_records(qapp):
+    """Regression: auto-downsampling against the [0, 1] s start-up view drew 0 points (empty plot)."""
+    ps = io.load_default()
+    res = engine.run_rx(ps, RxStimulus(kind="tone", pin_dbm=-60), {"adc_out", "lna_out"}, None)
+    v = WaveformView()
+    v.resize(1200, 700)
+    v.show()
+    for check in (["adc_out"], ["lna_out"], ["adc_out", "lna_out"]):
+        v.set_result(res, ps.lo.f_hz, check)
+        qapp.processEvents()
+        t_end = max(float(res.signals[n].t[-1]) for n in check)
+        x0, x1 = v.time_plot.getPlotItem().vb.viewRange()[0]
+        assert x0 == pytest.approx(0.0, abs=1e-9) and x1 == pytest.approx(t_end, rel=1e-6)
+        for plot in (v.time_plot, v.spec_plot):
+            items = plot.getPlotItem().listDataItems()[: len(check)] if plot is v.time_plot else \
+                [c for c in plot.getPlotItem().listDataItems() if c.getData()[0] is not None
+                 and len(c.getData()[0]) > 10]
+            assert items and all(len(c.getData()[0]) > 100 for c in items)
+    v.close()
