@@ -20,7 +20,7 @@ Source: project specification, requirements changeover v0.2 and the system budge
 	\req{PA-02}{Input interface}{differential, I9}{I9}
 	\req{PA-03}{Input coupling}{AC: transformer (DRV), see DRV-08}{I9}
 	\req{PA-04}{Input DC voltage}{internal, for information: class-AB gate bias $\approx 0.45$\,V from the PA's own replica mirror through $\geq 2$\,k$\Omega$ per side (DRV secondary DC-floating)}{I9}
-	\req{PA-05}{Input signal}{0.35\,V pk diff.\ nominal (DRV-10); 1.26\,V pk diff.\ at $OP_\mathrm{1dB}$ (gate oxide stress to be checked)}{I9}
+	\req{PA-05}{Input signal}{0.35\,V pk diff.\ nominal (DRV-10); 1.33\,V pk diff.\ at $OP_\mathrm{1dB}$ (gate oxide stress to be checked)}{I9}
 	\req{PA-06}{Input impedance}{$R_\mathrm{in} \geq 100\,\Omega$ $\parallel$ $C_\mathrm{in} \leq 1.0$\,pF diff.\ at 6\,GHz}{I9}
 	\req{PA-07}{Output interface}{differential to single-ended, I10}{I10}
 	\req{PA-08}{Output coupling}{AC: output transformer / matching network (PA)}{I10}
@@ -30,13 +30,13 @@ Source: project specification, requirements changeover v0.2 and the system budge
 	\req{PA-12}{Frequency / bandwidth}{6\,GHz $\pm$ 10\,MHz; gain flatness $\leq 0.5$\,dB in 5.99--6.01\,GHz}{SYS-02}
 	\req{PA-13}{Gain}{\textbf{15\,dB $\pm$ 1.5\,dB} voltage gain ($V_\mathrm{out}$ pk at 50\,$\Omega$ / $V_\mathrm{in}$ pk diff.\ at the gates) at $+16$\,dBm}{BUD-06}
 	\req{PA-14}{Noise}{N/A}{}
-	\req{PA-15}{Linearity}{$OP_\mathrm{1dB} \geq +26$\,dBm (10\,dB back-off at the PA, so that the chain with DRV and UMIX keeps $\geq 8$\,dB, BUD-05), design target $+26.5$\,dBm; two tones of $+13$\,dBm each: IM3 $\leq -35$\,dBc; H2, H3 $\leq -30$\,dBc; EVM $\leq -25$\,dB (64-QAM OFDM, PAPR $\approx 10$\,dB, $+16$\,dBm)}{SYS-08, BUD-05}
+	\req{PA-15}{Linearity}{$OP_\mathrm{1dB} \geq +26.5$\,dBm (10.5\,dB back-off at the PA, so that the chain with DRV and UMIX keeps $\geq 8$\,dB in every gain corner, BUD-05), design target $+27$\,dBm; two tones of $+13$\,dBm each: IM3 $\leq -35$\,dBc; H2, H3 $\leq -30$\,dBc; EVM $\leq -25$\,dB (64-QAM OFDM, PAPR $\approx 10$\,dB, $+16$\,dBm)}{SYS-08, BUD-05}
 	\req{PA-16}{Supply current}{$\leq 190$\,mA from VDD\_PA (budget)}{BUD-09}
 	\req{PA-17}{Power consumption}{$\leq 380$\,mW}{BUD-09}
 	\req{PA-18}{PAE}{$\geq 10$\,\% at $+16$\,dBm}{BUD-09}
 \end{requirements}
 
-\noindent\textit{Budget notes.} $+26$\,dBm is 6.3\,V pk at 50\,$\Omega$. At 2\,V
+\noindent\textit{Budget notes.} $+26.5$\,dBm is 6.7\,V pk at 50\,$\Omega$. At 2\,V
 supply the drain swing per side is $\approx 1.6$\,V pk, so the output network must
 transform 50\,$\Omega$ to $\approx 10$--13\,$\Omega$ diff.\ (1:2 output transformer).
 With $+24$\,dBm (v0.4) the PA alone used the whole 8\,dB back-off of SYS-08, and the DRV and
@@ -73,4 +73,5 @@ device; PAE stays $\approx 10.5$\,\% at $+16$\,dBm.
 	\change{2026-11-17}{integrator}{Requirements v0.1 $\to$ v0.2 (standard table)}{Changeover, see requirements\_changeover.md}{PA}{proposed}
 	\change{2026-11-27}{integrator}{Requirements v0.4: TBD $\to$ values (PA-04\dots06, -09, -13, -15\dots-18); $C_\mathrm{in}$ 500\,fF $\to$ 1.0\,pF diff.; IM3, harmonics and EVM added to PA-15}{TX level plan, section~\ref{tab:integrator-tx-levels}}{PA, DRV}{proposed}
 	\change{2026-12-04}{integrator}{PA-15 $OP_\mathrm{1dB}$ $+24 \to +26$\,dBm; PA-13 gain 12 $\to$ 15\,dB; PA-05 input 0.5 $\to$ 0.35\,V pk nominal, 1.41 $\to$ 1.26\,V pk at $P_\mathrm{1dB}$; PA-16/17 175\,mA/350\,mW $\to$ 190\,mA/380\,mW}{SYS-08 not met in v0.4: chain $OP_\mathrm{1dB}$ $+21.0$\,dBm (5\,dB back-off, \texttt{trxsim}); v0.5 $+24.7$\,dBm}{PA, DRV}{proposed}
+	\change{2026-12-04}{integrator}{PA-15 $OP_\mathrm{1dB}$ $+26 \to +26.5$\,dBm (former design target), design target $+27$\,dBm; PA-05 1.26 $\to$ 1.33\,V pk at $OP_\mathrm{1dB}$}{Level check v0.6 (\texttt{level\_check/}): v0.5 failed at the range ends or in the gain corners: SYS-08 back-off 7.6\,dB with the PA gain 1.5\,dB low}{PA, DRV, integrator}{proposed}
 \end{changelog}

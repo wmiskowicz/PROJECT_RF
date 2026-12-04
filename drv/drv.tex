@@ -23,14 +23,14 @@ Source: project specification, requirements changeover v0.2 and the system budge
 	\req{DRV-05}{Input signal}{0.1\,V pk diff.\ nominal (UMIX-10); 0.70\,V pk diff.\ when the DRV is at its $OP_\mathrm{1dB}$ (within UMIX-15)}{I8}
 	\req{DRV-06}{Input impedance}{$R_\mathrm{in} \geq 1$\,k$\Omega$ $\parallel$ $C_\mathrm{in} \leq 150$\,fF diff.\ at 6\,GHz}{I8}
 	\req{DRV-07}{Output interface}{differential, I9}{I9}
-	\req{DRV-08}{Output coupling}{AC: transformer used as the DRV load (DRV); resonates the PA input capacitance}{I9}
+	\req{DRV-08}{Output coupling}{AC: transformer used as the DRV load, \textbf{inside the DRV cell} in every view (ideal and transistor level), owned by the DRV; resonates the PA input capacitance. Turns ratio $n = \sqrt{L_2/L_1} = 1{:}2$ (step-up to the PA); coupling $k \approx 0.7$--$0.8$; $Q \approx 10$ for each winding at 6\,GHz. Secondary $L_2 \approx 0.70$\,nH diff.\ resonates $C_\mathrm{in,PA} = 1.0$\,pF diff.\ (PA-06) at 6.0\,GHz; primary $L_1 = L_2/4 \approx 0.18$\,nH diff.; reduce $L_2$ for the DRV and routing parasitics. Primary centre tap to VDD (DC path for the DRV drains); secondary centre tap AC-grounded through $\geq 2$\,pF MIM, no DC connection (PA-04). Model with \texttt{xfmr}, or \texttt{indq} + \texttt{mind}; an \texttt{ideal\_balun} has no inductance and passes DC, so it does not meet this row}{I9}
 	\req{DRV-09}{Output DC voltage}{primary centre tap at VDD (drain peaks up to $\approx 2\,$VDD: cascode or thick-oxide device); secondary DC-floating, the PA biases its own gates (PA-04)}{I9}
 	\req{DRV-10}{Output signal}{0.35\,V pk diff.\ (0.71\,Vpp) at the PA gates for $+16$\,dBm at the antenna}{I9, BUD-06}
 	\req{DRV-11}{Output impedance / load}{PA input $R \geq 100\,\Omega$ $\parallel$ $C \leq 1.0$\,pF diff.\ (PA-06)}{I9}
 	\req{DRV-12}{Frequency / bandwidth}{6\,GHz $\pm$ 10\,MHz; gain flatness $\leq 0.5$\,dB in 5.99--6.01\,GHz}{SYS-02}
 	\req{DRV-13}{Gain}{\textbf{11\,dB $\pm$ 1.5\,dB} voltage gain (PA gate diff.\ / DRV input diff.), transformer included}{BUD-06}
 	\req{DRV-14}{Noise}{N/A}{}
-	\req{DRV-15}{Linearity}{$OP_\mathrm{1dB} \geq 2.5$\,V pk diff.\ at the PA gates (17\,dB above nominal; compresses 7\,dB after the PA, referred to the antenna, BUD-05)}{BUD-05}
+	\req{DRV-15}{Linearity}{$OP_\mathrm{1dB} \geq 2.5$\,V pk diff.\ at the PA gates (17\,dB above nominal; compresses 6.5\,dB after the PA at nominal gain and 4.6\,dB with the PA gain 1.5\,dB low, referred to the antenna, BUD-05)}{BUD-05}
 	\req{DRV-16}{Supply current}{$\leq 30$\,mA (budget)}{BUD-09}
 	\req{DRV-17}{Power consumption}{$\leq 33$\,mW}{BUD-09}
 \end{requirements}
@@ -69,4 +69,6 @@ input capacitance, hence the extra 5\,mA.
 	\change{2026-11-27}{integrator}{Requirements v0.4: TBD $\to$ values (DRV-03\dots06, -09\dots-13, -15\dots-17)}{TX level plan, section~\ref{tab:integrator-tx-levels}}{DRV, UMIX, PA}{proposed}
 	\change{2026-11-27}{integrator}{DRV-09: centre tap biases PA $\to$ secondary DC-floating}{No bias voltage across block boundary (\specref{4})}{DRV, PA}{proposed}
 	\change{2026-12-04}{integrator}{DRV-13 gain 14 $\to$ 11\,dB; DRV-15 $OP_\mathrm{1dB}$ 1.6 $\to$ 2.5\,V pk; DRV-10 output 0.5 $\to$ 0.35\,V pk; DRV-05 0.32 $\to$ 0.70\,V pk at $OP_\mathrm{1dB}$; DRV-16/17 25\,mA/27.5\,mW $\to$ 30\,mA/33\,mW}{SYS-08 not met in v0.4 (chain $OP_\mathrm{1dB}$ $+21.0$\,dBm, \texttt{trxsim}); gain moved to the PA (PA-13)}{DRV, PA, UMIX}{proposed}
+	\change{2026-12-04}{integrator}{DRV-08: transformer values added (1:2, $k \approx 0.7$--0.8, $Q \approx 10$, $L_2 \approx 0.70$\,nH diff., $L_1 \approx 0.18$\,nH diff.); primary centre tap to VDD, secondary centre tap $\geq 2$\,pF to ground; transformer inside the DRV cell in every view}{TX top level: the ideal DRV had no DC path to VDD (DRV\_P at 0\,V); the earlier row gave no transformer numbers}{DRV, PA}{proposed}
+	\change{2026-12-04}{integrator}{DRV-15 note: compression margin to the PA 7 $\to$ 6.5\,dB (PA-15 $+26.5$\,dBm); values unchanged}{PA-15 raised; DRV-16 (current) left open on purpose, power budget not revised yet}{DRV}{proposed}
 \end{changelog}

@@ -30,7 +30,7 @@ Source: project specification, requirements changeover v0.2 and the system budge
 	\req{DMIX-12}{Frequency / bandwidth}{RF 6\,GHz $\pm$ 10\,MHz; BB $-3$\,dB at 30--100\,MHz (one real pole), flat to 0.5\,dB up to 10\,MHz}{SYS-02}
 	\req{DMIX-13}{Gain}{conversion gain \textbf{8\,dB $\pm$ 1\,dB} (voltage, BB diff.\ / RF diff.)}{BUD-03}
 	\req{DMIX-14}{Noise}{$\leq 4.0$\,nV/$\sqrt{\mathrm{Hz}}$ diff.\ input-referred, SSB, 1--10\,MHz ($\equiv$ NF$_\mathrm{SSB} \leq 10.4$\,dB, 100\,$\Omega$ diff.\ source); $1/f$ corner $\leq 500$\,kHz}{BUD-01}
-	\req{DMIX-15}{Linearity}{IIP3 $\geq 0.7$\,V pk diff.\ per tone ($-8$\,dBm at RX input); IIP2 $\geq +44$\,dBm at RX input from mismatch alone (1\,\% mismatch), so that with the LO leakage of DMIX-21 the chain keeps $\geq +35$\,dBm at any leakage phase (BUD-04)}{BUD-02, BUD-04}
+	\req{DMIX-15}{Linearity}{IIP3 $\geq 0.8$\,V pk diff.\ per tone ($-6.9$\,dBm at RX input; $\approx +5$\,dBm in 100\,$\Omega$ diff.); IIP2 $\geq +44$\,dBm at RX input from mismatch alone (1\,\% mismatch), so that with the LO leakage of DMIX-21 the chain keeps $\geq +35$\,dBm at any leakage phase (BUD-04)}{BUD-02, BUD-04}
 	\req{DMIX-16}{Supply current}{$\leq 6$\,mA (budget)}{BUD-08}
 	\req{DMIX-17}{Power consumption}{$\leq 6.6$\,mW}{BUD-08}
 	\req{DMIX-19}{LO input interface / coupling}{differential, AC: C + R (DMIX), I3}{I3}
@@ -39,7 +39,7 @@ Source: project specification, requirements changeover v0.2 and the system budge
 \end{requirements}
 
 \noindent\textit{Budget notes.} The DMIX is the largest noise contributor
-(47\,\% of the RX output noise) and the largest IIP3 contributor (54\,\%), so DMIX-14
+(47\,\% of the RX output noise) and, with the VGA, the largest IIP3 contributor (40\,\%), so DMIX-14
 and DMIX-15 are the tightest numbers in the RX. A double-balanced Gilbert cell with a
 source-degenerated $g_m$ stage and resistive + capacitive load fits the budget. A
 current-mode passive mixer with a TIA is the fallback if DMIX-15 cannot be met. In that
@@ -88,4 +88,5 @@ to DMIX.
 	\change{2026-11-27}{integrator}{Requirements v0.4: TBD $\to$ values (DMIX-04\dots06, -09\dots-17, -20, -21); IIP2, DC offset and LO leakage added}{System budget, section~\ref{sec:integrator-budget}}{DMIX, LNA, VGA, LO}{proposed}
 	\change{2026-11-27}{integrator}{DMIX-04: bias from LNA centre tap $\to$ DMIX biases its own RF gates}{No bias voltage across block boundary (\specref{4})}{DMIX, LNA}{proposed}
 	\change{2026-12-04}{integrator}{DMIX-15 IIP2 $+35 \to +44$\,dBm (mismatch); DMIX-21 LO leakage 3 $\to$ 0.3\,mV pk diff.}{BUD-04 not met in v0.4: RX IIP2 $+31.8$\,dBm incl.\ LO self-mixing IM2, $+25$\,dBm at worst phase (\texttt{trxsim})}{DMIX, LO}{proposed}
+	\change{2026-12-04}{integrator}{DMIX-15 IIP3 0.7 $\to$ 0.8\,V pk diff.\ per tone}{Level check v0.6 (\texttt{level\_check/}): v0.5 failed at the range ends or in the gain corners: RX IIP3 $-12.3$\,dBm in the hot gain corner}{DMIX, integrator}{proposed}
 \end{changelog}
