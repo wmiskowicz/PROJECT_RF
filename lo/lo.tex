@@ -11,7 +11,7 @@
 \blockowner{Zuzanna Schab}
 % -----------------------------------------------------------------------------
 \section{Requirements}
-Source: project specification, requirements changeover v0.2 and the system budget v0.4
+Source: project specification, requirements changeover v0.2 and the system budget v0.5
 (section~\ref{sec:integrator-budget}).
 
 \begin{requirements}
@@ -26,7 +26,7 @@ Source: project specification, requirements changeover v0.2 and the system budge
 	\req{LO-09}{Output DC voltage}{$\approx 0.55\,\mathrm{V}$ (buffer common-mode bias, blocked by AC coupling)}{I3, I7}
 	\req{LO-10}{Output signal}{$1.0\,\mathrm{V_{pp,diff}}$ per I/Q branch at the mixer LO pins, $0.8$--$1.2\,\mathrm{V_{pp,diff}}$ over PVT, with both mixers connected; internal VCO core swing $1.0$--$1.3\,\mathrm{V_{pp,se}}$}{I3, I7, BUD-07}
 	\req{LO-11}{Output impedance / load}{Per I/Q branch: $(R_{\mathrm{DMIX}} \parallel R_{\mathrm{UMIX}}) \parallel (C_{\mathrm{DMIX}} + C_{\mathrm{UMIX}})$ = $\geq 2.5\,\mathrm{k\Omega} \parallel \leq 160\,\mathrm{fF}$ diff.\ (DMIX-21, UMIX-21) + routing; design target $R_L \geq 2\,\mathrm{k\Omega} \parallel C_L \leq 250\,\mathrm{fF}$ diff. The Q branch drives an identical dummy load until the Q mixers exist (stretch)}{I3, I7, DMIX-21}
-	\req{LO-12}{Frequency / bandwidth}{$6.0\,\mathrm{GHz}$ nominal (Wi-Fi\,6E $6\,\mathrm{GHz}$ band); output tuning range $5.7$--$6.45\,\mathrm{GHz}$ (internal LC-VCO core: $11.4$--$12.9\,\mathrm{GHz}$ plus PVT margin)}{SYS-02}
+	\req{LO-12}{Frequency / bandwidth}{$6.0\,\mathrm{GHz}$ nominal (Wi-Fi\,6E $6\,\mathrm{GHz}$ band); output tuning range $5.7$--$6.45\,\mathrm{GHz}$ (internal LC-VCO core: $11.4$--$12.9\,\mathrm{GHz}$ plus PVT margin); coarse bank (8 bit) covers the core range $\leq 11.34$ to $\geq 13.0\,\mathrm{GHz}$ with $V_\mathrm{tune}$ at mid-range: $f_\mathrm{max} \geq 13.0\,\mathrm{GHz}$, LSB $\leq 6.5\,\mathrm{MHz}$ (core), $K_\mathrm{VCO} \cdot 1.1\,\mathrm{V} \geq 2$ LSB}{SYS-02}
 	\req{LO-13}{Gain}{VCO tuning sensitivity $K_{\mathrm{VCO}} \approx 50$--$150\,\mathrm{MHz/V}$ at $6\,\mathrm{GHz}$ output ($100$--$300\,\mathrm{MHz/V}$ at $12\,\mathrm{GHz}$ core)}{}
 	\req{LO-14}{Noise}{N/A (specified via Phase Noise in LO-22)}{}
 	\req{LO-15}{Linearity}{N/A (saturating/limiting LO path; harmonic suppression $> 20\,\mathrm{dBc}$ at buffer output)}{}
@@ -61,4 +61,5 @@ Source: project specification, requirements changeover v0.2 and the system budge
 	\change{2026-11-20}{lo}{Proposed values for TBD fields in LO requirements (quadrature I/Q, Wi-Fi 6)}{Aligned with I3/I7 (DMIX, UMIX), Wi-Fi 6 1024-QAM specs, and 12\,GHz VCO + $\div 2$ architecture}{LO}{proposed}
 	\change{2026-11-20}{lo}{Refined internal 12\,GHz LC-VCO core targets (frequency, phase noise, $K_{\mathrm{VCO}}$, switched-cap + varactor tuning)}{Mapped 6\,GHz LO system specs to 12\,GHz NMOS cross-coupled LC-VCO + $\div 2$ divider in TSMC 40\,nm}{LO}{proposed}
 	\change{2026-11-27}{integrator}{LO-10: 0.6 (0.4--0.8) $\to$ 1.0 (0.8--1.2)\,Vpp diff.; LO-11: mixer load values and Q-branch dummy load added; missing \texttt{requirements} environment restored}{0.6\,Vpp diff.\ switches the mixer quads too slowly for the DMIX noise budget (DMIX-14); a tuned buffer keeps LO-16}{LO, DMIX, UMIX}{proposed}
+	\change{2026-12-04}{integrator}{LO-12: coarse-bank coverage added ($f_\mathrm{max}$ 12.7 $\to$ $\geq 13.0$\,GHz, LSB 5.5 $\to$ $\leq 6.5$\,MHz core)}{With the DCO values in \texttt{wifi\_controller.va} the top of LO-12 (6.45\,GHz) needed $V_\mathrm{tune} = 2.55$\,V and 255 LSB of 5.5\,MHz span only 1.40\,GHz of the 1.5\,GHz core range (\texttt{trxsim}); v0.5: $V_\mathrm{tune}$ 0.53--0.56\,V over 5.7--6.45\,GHz}{LO, integrator}{proposed}
 \end{changelog}

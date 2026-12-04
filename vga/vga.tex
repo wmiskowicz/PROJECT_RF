@@ -12,7 +12,7 @@
 
 % -----------------------------------------------------------------------------
 \section{Requirements}
-Source: project specification, requirements changeover v0.2 and the system budget v0.4
+Source: project specification, requirements changeover v0.2 and the system budget v0.5
 (section~\ref{sec:integrator-budget}). Rows VGA-22 and VGA-23 are block-specific.
 
 \begin{requirements}
@@ -28,9 +28,9 @@ Source: project specification, requirements changeover v0.2 and the system budge
 	\req{VGA-10}{Output signal}{AGC target 283\,mVpp diff.\ (100\,mVrms, $-11$\,dBFS); linear swing $\geq 1.0$\,Vpp diff.\ (ADC full scale) with HD3 $\leq -40$\,dBc}{I5}
 	\req{VGA-11}{Output impedance / load}{ADC model: 10\,k$\Omega$ diff.\ $\parallel$ 1\,pF per side to ground; $R_\mathrm{out} \leq 200\,\Omega$ diff.\ up to 10\,MHz}{I5}
 	\req{VGA-12}{Frequency / bandwidth}{VGA alone $-3$\,dB bandwidth $\geq 50$\,MHz at every code; the overall response is set by the LPF (VGA-22)}{SYS-02}
-	\req{VGA-13}{Gain}{\textbf{$-2$\dots$+54$\,dB in 2\,dB steps} (29 codes, \texttt{vga<4:0>} = 0\dots28, codes 29--31 = 54\,dB), LPF loss included; absolute error $\leq \pm 1$\,dB, step error $\leq \pm 0.3$\,dB, monotonic}{BUD-03}
-	\req{VGA-14}{Noise}{input-referred $\leq 7.0$\,nV/$\sqrt{\mathrm{Hz}}$ diff.\ at maximum gain (1--10\,MHz), $\leq 100$\,nV/$\sqrt{\mathrm{Hz}}$ diff.\ at minimum gain; $1/f$ corner $\leq 200$\,kHz}{BUD-01}
-	\req{VGA-15}{Linearity}{OIP3 $\geq 1.6$\,V pk diff.\ per tone at every code (at code 0: $-7$\,dBm referred to the RX input); $OP_\mathrm{1dB} \geq 0.5$\,V pk diff.}{BUD-02}
+	\req{VGA-13}{Gain}{\textbf{$-4$\dots$+58$\,dB in 2\,dB steps} (32 codes, \texttt{vga<4:0>} = 0\dots31), LPF loss included; absolute error $\leq \pm 1$\,dB, step error $\leq \pm 0.3$\,dB, monotonic}{BUD-03}
+	\req{VGA-14}{Noise}{input-referred $\leq 7.0$\,nV/$\sqrt{\mathrm{Hz}}$ diff.\ at every gain $\geq 52$\,dB (codes 28--31, the sensitivity codes; 1--10\,MHz), $\leq 100$\,nV/$\sqrt{\mathrm{Hz}}$ diff.\ at minimum gain; $1/f$ corner $\leq 200$\,kHz}{BUD-01}
+	\req{VGA-15}{Linearity}{OIP3 $\geq 1.6$\,V pk diff.\ per tone at every code (at code 0: $-4.9$\,dBm referred to the RX input); $OP_\mathrm{1dB} \geq 0.5$\,V pk diff.}{BUD-02}
 	\req{VGA-16}{Supply current}{$\leq 10$\,mA incl.\ LPF and offset cancellation (budget)}{BUD-08}
 	\req{VGA-17}{Power consumption}{$\leq 11$\,mW}{BUD-08}
 	\req{VGA-22}{LPF response}{3rd-order Butterworth (or equivalent), $f_{-3\mathrm{dB}} = 12$\,MHz $\pm$ 10\,\% over PVT (trim allowed); attenuation $\geq 13$\,dB at 20\,MHz, $\geq 40$\,dB at 70\,MHz (ADC alias); in-band group-delay variation $\leq 50$\,ns}{SYS-02}
@@ -38,11 +38,14 @@ Source: project specification, requirements changeover v0.2 and the system budge
 \end{requirements}
 
 \noindent\textit{Budget notes.} The VGA carries all the AGC range (single-mode LNA,
-D5). It needs 52\,dB and has 2\,dB margin at each end for front-end PVT spread. At
-maximum gain it holds 23\,\% of the RX noise. At minimum gain it holds 35\,\% of
-the IIP3 budget. A practical split is three DC-coupled stages of $\approx -1$\dots$+19$\,dB
+D5). It needs 52\,dB and has 4\,dB margin at the low end and 6\,dB at the high end. That
+covers the worst-case sum of the LNA, DMIX and VGA gain tolerances ($\pm 3$\,dB). With
+$-2$\dots$+54$\,dB (v0.4) the AGC range covered SYS-07 in only $\approx 50$\,\% of the
+Monte Carlo samples. At $-82$\,dBm the AGC selects code 28 (52\,dB), where the VGA holds
+23\,\% of the RX noise. VGA-14 therefore applies from code 28 up, not only at code 31. At
+minimum gain ($-4$\,dB) it holds 26\,\% of the IIP3 budget. A practical split is three DC-coupled stages of $\approx -1$\dots$+19$\,dB
 each, with the LPF poles spread between them. The offset loop (VGA-09) is not optional:
-54\,dB of gain on a 2\,mV stage offset would saturate the output.
+58\,dB of gain on a 2\,mV stage offset would saturate the output.
 
 % -----------------------------------------------------------------------------
 \section{Overview}
@@ -68,4 +71,5 @@ each, with the LPF poles spread between them. The offset loop (VGA-09) is not op
 	\change{2026-11-12}{integrator}{Requirements v0.1 from design proposal; LPF moved from DMIX to VGA designer}{Starting point for meeting~2 (decision~7)}{VGA, DMIX}{proposed}
 	\change{2026-11-17}{integrator}{Requirements v0.1 $\to$ v0.2 (standard table)}{Changeover, see requirements\_changeover.md}{VGA}{proposed}
 	\change{2026-11-27}{integrator}{Requirements v0.4: TBD $\to$ values (VGA-03\dots06, -09\dots-17); LPF (VGA-22) and gain control (VGA-23) rows added; ADC full scale 0.5 $\to$ 1.0\,Vpp diff.}{System budget and ADC model, section~\ref{sec:integrator-budget}}{VGA, DMIX}{proposed}
+	\change{2026-12-04}{integrator}{VGA-13 $-2$\dots$+54$\,dB (codes 0--28) $\to$ $-4$\dots$+58$\,dB (codes 0--31); VGA-14 noise limit at maximum gain $\to$ at every gain $\geq 52$\,dB}{SYS-07 coverage under gain spread (\texttt{trxsim} Monte Carlo); NF at the $-82$\,dBm code. AGC law in \texttt{wifi\_controller.va}: \texttt{vga\_max} 28 $\to$ 31, code $= \lfloor(-26 - P_\mathrm{in})/2 + 0.5\rfloor$}{VGA, integrator}{proposed}
 \end{changelog}

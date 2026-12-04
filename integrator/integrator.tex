@@ -20,7 +20,7 @@ section~\ref{sec:integrator-interfaces}).
 
 % -----------------------------------------------------------------------------
 \section{Requirements}
-Source: project specification and requirements changeover v0.2.
+Source: project specification, requirements changeover v0.2 and the 	exttt{trxsim} budget check v0.5 (2026-12-04).
 
 \begin{requirements}
 	\req{SYS-01}{Technology}{TSMC 40\,nm, \texttt{tsmcN40}, Cadence + SpectreRF}{\specref{2--3}}
@@ -43,15 +43,15 @@ requirement table refers back to them. The derivations are in
 section~\ref{sec:integrator-budget}.
 
 \begin{requirements}
-	\req{BUD-01}{RX noise figure (budget)}{NF$_\mathrm{SSB} \leq 7.5$\,dB at maximum gain (estimate 7.3\,dB, 2.7\,dB margin to SYS-06); measured SSB with one tone, single (I) mixer}{SYS-06}
-	\req{BUD-02}{RX linearity}{$P_\mathrm{1dB,in} \geq -22$\,dBm and IIP3 $\geq -12$\,dBm at minimum gain, referred to the RX input (estimate $-11.4$\,dBm)}{SYS-07}
-	\req{BUD-03}{RX voltage gain (pin $\to$ ADC)}{21\dots77\,dB (LNA 15 + DMIX 8 + VGA $-2$\dots54); nominal AGC target 100\,mVrms diff.\ at the ADC}{SYS-07}
-	\req{BUD-04}{RX IIP2}{$\geq +35$\,dBm referred to the RX input}{SYS-03}
-	\req{BUD-05}{TX chain $OP_\mathrm{1dB}$}{$\geq +24$\,dBm at the antenna; every stage before the PA compresses $\geq 2$\,dB later than the PA (referred to the PA output)}{SYS-08}
-	\req{BUD-06}{TX nominal level plan}{DAC 70\,mVrms diff.\ $\to$ $+16$\,dBm at the antenna (section~\ref{tab:integrator-tx-levels})}{SYS-08}
+	\req{BUD-01}{RX noise figure (budget)}{NF$_\mathrm{SSB} \leq 7.5$\,dB at the $-82$\,dBm AGC code (VGA 52\,dB) and above (estimate 7.3\,dB, 2.7\,dB margin to SYS-06); measured SSB with one tone, single (I) mixer}{SYS-06}
+	\req{BUD-02}{RX linearity}{$P_\mathrm{1dB,in} \geq -22$\,dBm and IIP3 $\geq -12$\,dBm at minimum gain, referred to the RX input (estimate $-20.4$\,dBm and $-10.8$\,dBm)}{SYS-07}
+	\req{BUD-03}{RX voltage gain (pin $\to$ ADC)}{required 21\dots77\,dB; available 19\dots81\,dB (LNA 15 + DMIX 8 + VGA $-4$\dots58), so the worst-case gain spread of LNA, DMIX and VGA ($\pm 3$\,dB) is covered at both ends; nominal AGC target 100\,mVrms diff.\ at the ADC}{SYS-07}
+	\req{BUD-04}{RX IIP2}{$\geq +35$\,dBm referred to the RX input, \textbf{for any phase of the LO leakage} (DMIX mismatch IM2 and LO self-mixing IM2 add in phase): DMIX intrinsic IIP2 $\geq +44$\,dBm and LO leakage $\leq 0.3$\,mV pk diff.\ (DMIX-15, DMIX-21); estimate $+39$\,dBm analytic, $+37$\,dBm simulated, worst case}{SYS-03}
+	\req{BUD-05}{TX chain $OP_\mathrm{1dB}$}{$\geq +24$\,dBm at the antenna (estimate $+24.7$\,dBm, back-off 8.7\,dB): PA $OP_\mathrm{1dB} \geq +26$\,dBm, and every stage before the PA compresses $\geq 6$\,dB later than the PA (referred to the PA output)}{SYS-08}
+	\req{BUD-06}{TX nominal level plan}{DAC 70\,mVrms diff.\ $\to$ $+16$\,dBm at the antenna (section~\ref{tab:integrator-tx-levels}); the gain spread of UMIX + DRV + PA is removed by a DAC digital level trim ($\pm 3$\,dB, 0.25\,dB step) so that $P_\mathrm{out} = +16 \pm 0.5$\,dBm}{SYS-08}
 	\req{BUD-07}{LO amplitude at each mixer}{1.0\,Vpp diff.\ nominal, 0.8\dots1.2\,Vpp diff.\ over PVT}{SYS-03}
 	\req{BUD-08}{Power, RX mode}{$\leq 45$\,mW from 1.1\,V (LNA + DMIX + VGA + LO)}{\specref{3}}
-	\req{BUD-09}{Power, TX mode}{$\leq 400$\,mW (UMIX + DRV + LO from 1.1\,V, PA from 2\,V)}{\specref{3}}
+	\req{BUD-09}{Power, TX mode}{$\leq 440$\,mW (UMIX + DRV + LO from 1.1\,V, PA from 2\,V)}{\specref{3}}
 \end{requirements}
 
 \subsection{Coupling rules}
@@ -113,8 +113,8 @@ I3 and I7 together, so the LO output load is the sum of both mixer inputs.
 	I5 & \textbf{0.55\,V $\pm$ 30\,mV} & 283\,mVpp diff.\ (100\,mVrms) nominal, 1.0\,Vpp diff.\ full scale & ADC: 10\,k$\Omega$ diff.\ $\parallel$ 1\,pF per side \\
 	I6 & \textbf{0.55\,V $\pm$ 50\,mV} & 200\,mVpp diff.\ (70\,mVrms) nominal, 1.0\,Vpp diff.\ full scale & $\geq 10$\,k$\Omega$ $\parallel$ $\leq 1$\,pF diff.; DAC $R_\mathrm{s} = 200\,\Omega$ diff. \\
 	I8 & DRV gate $\approx 0.5$\,V, set by DRV & 0.2\,Vpp diff.\ (0.1\,V pk) & $\geq 1$\,k$\Omega$ $\parallel$ $\leq 150$\,fF diff. \\
-	I9 & PA gate $\approx 0.45$\,V, set by PA & 1.0\,Vpp diff.\ (0.5\,V pk) & $\geq 100\,\Omega$ $\parallel$ $\leq 1.0$\,pF diff. \\
-	I10 & drain at VDD\_PA = 2\,V & $+16$\,dBm (2.0\,V pk); $OP_\mathrm{1dB} \geq +24$\,dBm & 50\,$\Omega$, $|S_{22}| \leq -10$\,dB \\
+	I9 & PA gate $\approx 0.45$\,V, set by PA & 0.71\,Vpp diff.\ (0.35\,V pk) & $\geq 100\,\Omega$ $\parallel$ $\leq 1.0$\,pF diff. \\
+	I10 & drain at VDD\_PA = 2\,V & $+16$\,dBm (2.0\,V pk); PA $OP_\mathrm{1dB} \geq +26$\,dBm, chain $\geq +24$\,dBm & 50\,$\Omega$, $|S_{22}| \leq -10$\,dB \\
 	\bottomrule
 \end{tabularx}\par\normalsize
 
@@ -165,8 +165,10 @@ amplitude. The AGC target at the ADC is 100\,mVrms diff.\ (CW-equivalent).
 
 \medskip
 \noindent The required VGA range is 52\,dB (0\dots52\,dB). The VGA gives
-$-2$\dots$+54$\,dB, so 2\,dB margin is left at each end for the PVT spread of the
-LNA and DMIX gain. The LNA has one gain mode (decision D5), so the whole range is in
+$-4$\dots$+58$\,dB (all 32 codes of \texttt{vga<4:0>}), so 4\,dB margin is left at the
+low end and 6\,dB at the high end. This covers the worst-case sum of the LNA, DMIX and
+VGA gain tolerances ($\pm 1$\,dB each); with the earlier $-2$\dots$+54$\,dB only
+$\approx 50$\,\% of the Monte Carlo samples covered both ends of SYS-07. The LNA has one gain mode (decision D5), so the whole range is in
 the VGA. At $-22$\,dBm with the gain still set for $-30$\,dBm the signal is 3\,dB
 below the ADC full scale, so the ADC does not clip before the analog chain compresses.
 
@@ -176,7 +178,7 @@ The source term is $kTR_\mathrm{s} = 2.0\cdot10^{-19}$\,V$^2$/Hz (0.447\,nV/$\sq
 matched 50\,$\Omega$, $T_0 = 290$\,K). A block with input-referred density $v_n$
 after voltage gain $G$ contributes $v_n^2/G^2$. NF is SSB (one mixer, the noise of
 both sidebands folds onto the wanted one), which is 3\,dB worse than the DSB value
-that an I/Q receiver would show. VGA at maximum gain:
+that an I/Q receiver would show. VGA at the $-82$\,dBm AGC code (code 28, 52\,dB):
 
 \par\medskip\noindent\small
 \begin{tabularx}{\textwidth}{@{}l l l L r@{}}
@@ -186,16 +188,17 @@ that an I/Q receiver would show. VGA at maximum gain:
 	Source 50\,$\Omega$ & -- & -- & 0.447\,nV/$\sqrt{\mathrm{Hz}}$ & 19\,\% \\
 	LNA & 0\,dB & NF $\leq 2$\,dB & 0.342\,nV/$\sqrt{\mathrm{Hz}}$ & 11\,\% \\
 	DMIX & 15\,dB & $\leq 4.0$\,nV/$\sqrt{\mathrm{Hz}}$ diff.\ (SSB) & 0.711\,nV/$\sqrt{\mathrm{Hz}}$ & 47\,\% \\
-	VGA + LPF & 23\,dB & $\leq 7.0$\,nV/$\sqrt{\mathrm{Hz}}$ diff. & 0.496\,nV/$\sqrt{\mathrm{Hz}}$ & 23\,\% \\
-	ADC & 77\,dB & 89\,nV/$\sqrt{\mathrm{Hz}}$ diff. & 0.013\,nV/$\sqrt{\mathrm{Hz}}$ & $< 0.1$\,\% \\
+	VGA + LPF & 23\,dB & $\leq 7.0$\,nV/$\sqrt{\mathrm{Hz}}$ diff.\ (gain $\geq 52$\,dB) & 0.499\,nV/$\sqrt{\mathrm{Hz}}$ & 23\,\% \\
+	ADC & 75\,dB & 89\,nV/$\sqrt{\mathrm{Hz}}$ diff. & 0.016\,nV/$\sqrt{\mathrm{Hz}}$ & $< 0.1$\,\% \\
 	\midrule
 	\textbf{Chain} & & & \textbf{NF$_\mathrm{SSB}$ = 7.3\,dB} (DSB $\approx 4.3$\,dB) & 100\,\% \\
 	\bottomrule
 \end{tabularx}\par\normalsize
 
 \medskip
-\noindent The input noise floor in 20\,MHz is $-93.7$\,dBm, so the SNR at $-82$\,dBm is
-11.7\,dB. With a single-mode 15\,dB LNA the DMIX dominates (47\,\%), so its
+\noindent The input noise floor in 20\,MHz is $-94.1$\,dBm, so the SNR at $-82$\,dBm is
+12.1\,dB. The VGA noise limit therefore applies to every code from the sensitivity code
+(28) up, not only to the highest code. With a single-mode 15\,dB LNA the DMIX dominates (47\,\%), so its
 noise budget is the tightest one in the RX. The 2.7\,dB margin to SYS-06 covers the
 transformer loss at I2, real inductor $Q$ in the LNA and the PVT corners. At minimum VGA
 gain the NF rises to $\approx 28$\,dB, but the input is then $\geq -30$\,dBm and the
@@ -213,26 +216,33 @@ input} at the intercept point.
 	\toprule
 	\textbf{Block} & \textbf{Requirement} & \textbf{Referred to RX input} & \textbf{Share} \\
 	\midrule
-	LNA & IIP3 $\geq -4$\,dBm (50\,$\Omega$) & $-4.0$\,dBm & 18\,\% \\
-	DMIX & IIP3 $\geq 0.7$\,V pk diff.\ per tone at the RF input & $-8.1$\,dBm & 46\,\% \\
-	VGA (code 0, $-2$\,dB) & OIP3 $\geq 1.6$\,V pk diff.\ per tone & $-6.9$\,dBm & 35\,\% \\
+	LNA & IIP3 $\geq -4$\,dBm (50\,$\Omega$) & $-4.0$\,dBm & 21\,\% \\
+	DMIX & IIP3 $\geq 0.7$\,V pk diff.\ per tone at the RF input & $-8.1$\,dBm & 54\,\% \\
+	VGA (code 0, $-4$\,dB) & OIP3 $\geq 1.6$\,V pk diff.\ per tone & $-4.9$\,dBm & 26\,\% \\
 	\midrule
-	\textbf{Chain} & & \textbf{$-11.4$\,dBm} & 100\,\% \\
+	\textbf{Chain} & & \textbf{$-10.8$\,dBm} & 100\,\% \\
 	\bottomrule
 \end{tabularx}\par\normalsize
 
 \medskip
 \noindent The requirement is IIP3 $\geq -12$\,dBm, from $P_\mathrm{1dB,in} \geq -22$\,dBm
 ($-30$\,dBm + 8\,dB) and IIP3 $\approx P_\mathrm{1dB} + 9.6$\,dB. The margin is only
-0.6\,dB, so \textbf{linearity, not noise, is the critical RX budget}. If the DMIX
+1.2\,dB (0.6\,dB with the earlier $-2$\,dB VGA minimum gain), so \textbf{linearity, not noise, is the critical RX budget}. If the DMIX
 cannot reach 0.7\,V pk, the first remedy is a switchable LNA gain step
 (e.g.\ 15/3\,dB, revisiting D5). It costs no noise at sensitivity and gains
 $\approx 6$\,dB of IIP3.
 
 \paragraph{IIP2 and DC offset.}
 In direct conversion an AM interferer gives IM2 at DC and in band. BUD-04
-($+35$\,dBm) keeps IM2 from a $-30$\,dBm two-tone signal 65\,dB below the signal. In
-practice the DMIX mismatch sets IIP2. The DC offset from LO self-mixing is blocked
+($+35$\,dBm) keeps IM2 from a $-30$\,dBm two-tone signal 65\,dB below the signal. Two
+mechanisms set IIP2: the DMIX mismatch, and the LO leakage at the DMIX RF input, which
+mixes with the third-order term of the DMIX into an IM2 product. The two add with the
+(unknown) phase of the leakage. With the v0.4 numbers (IIP2 $+35$\,dBm, 3\,mV leak) the
+chain reached only $+31.8$\,dBm (simulated $+33$\,dBm), and in the worst phase $+25$\,dBm.
+DMIX-15 ($\geq +44$\,dBm) and DMIX-21 ($\leq 0.3$\,mV pk) hold BUD-04 at every phase.
+Measure IIP2 with a tone pair whose IM2 bin is free of other products: for example
+3.1 and 4.3\,MHz (IM2 at 1.2\,MHz). With 3 and 4\,MHz the IM5 product $3f_1 - 2f_2$
+falls on the IM2 bin at 1\,MHz. The DC offset from LO self-mixing is blocked
 by the AC coupling at I4 ($f_\mathrm{c} \leq 100$\,kHz, below the first Wi-Fi
 subcarrier at 312.5\,kHz). The VGA must cancel its own offset, because at 54\,dB a
 2\,mV input offset would saturate the output.
@@ -243,9 +253,15 @@ The LPF is a 3rd-order Butterworth with $f_{-3\mathrm{dB}} = 12$\,MHz. It costs
 channel) and 46\,dB at 70\,MHz (the first ADC alias at $f_\mathrm{s} - 10$\,MHz).
 
 \subsection{TX budget}\label{tab:integrator-tx-levels}
-The TX is specified in voltages up to the PA input and in dBm at the antenna. Each
-stage before the PA has $\geq 10$\,dB back-off at the nominal level, so the PA alone
-sets the chain $P_\mathrm{1dB}$. Without I/Q both sidebands ($f_\mathrm{LO} \pm f_\mathrm{BB}$)
+The TX is specified in voltages up to the PA input and in dBm at the antenna. The
+compression of all stages adds ($1/OP_\mathrm{1dB} = \sum 1/OP_{\mathrm{1dB},i}$, in mW,
+referred to the antenna). In v0.4 the PA alone had exactly 8\,dB back-off, so the DRV
+(10\,dB) and UMIX (12\,dB) pulled the chain down to $+21.0$\,dBm (5\,dB back-off;
+SYS-08 not met). Now the PA has 10\,dB back-off ($+26$\,dBm), the DRV 17\,dB and the UMIX
+18\,dB. The chain reaches $+24.7$\,dBm (8.7\,dB back-off); the PA holds 74\,\%, the DRV
+15\,\% and the UMIX 11\,\% of the compression budget. Part of the gain moved from the
+DRV to the PA (14/12\,dB $\to$ 11/15\,dB), so that the DRV-to-PA level is lower and the DRV
+needs less swing for the same back-off. Without I/Q both sidebands ($f_\mathrm{LO} \pm f_\mathrm{BB}$)
 leave the mixer at equal level. The $+16$\,dBm applies to the wanted sideband, and the
 PA and DRV are also characterised alone with an RF source.
 
@@ -255,15 +271,25 @@ PA and DRV are also characterised alone with an RF source.
 	\textbf{Node} & \textbf{Gain} & \textbf{Nominal (CW)} & \textbf{Compression requirement} \\
 	\midrule
 	DAC out / UMIX in & -- & 70\,mVrms = 0.1\,V pk diff. & FS 0.5\,V pk diff. \\
-	UMIX + BPF out / DRV in & 0\,dB (wanted sideband) & 0.1\,V pk diff. & $OP_\mathrm{1dB} \geq 0.4$\,V pk diff.\ (12\,dB back-off) \\
-	DRV out / PA in & 14\,dB & 0.5\,V pk diff. & $OP_\mathrm{1dB} \geq 1.6$\,V pk diff.\ (10\,dB back-off) \\
-	PA out (50\,$\Omega$, SE) & 12\,dB (2.0\,V/0.5\,V) & $+16$\,dBm = 2.0\,V pk & $OP_\mathrm{1dB} \geq +24$\,dBm (5.0\,V pk); target $+25$\,dBm \\
+	UMIX + BPF out / DRV in & 0\,dB (wanted sideband) & 0.1\,V pk diff. & $OP_\mathrm{1dB} \geq 0.8$\,V pk diff.\ (18\,dB back-off) \\
+	DRV out / PA in & 11\,dB & 0.35\,V pk diff. & $OP_\mathrm{1dB} \geq 2.5$\,V pk diff.\ (17\,dB back-off) \\
+	PA out (50\,$\Omega$, SE) & 15\,dB (2.0\,V/0.35\,V) & $+16$\,dBm = 2.0\,V pk & $OP_\mathrm{1dB} \geq +26$\,dBm (6.3\,V pk, 10\,dB back-off) \\
 	\bottomrule
 \end{tabularx}\par\normalsize
 
 \medskip
-\noindent At the PA $P_\mathrm{1dB}$ its input is $0.5 \cdot 10^{9/20} = 1.41$\,V pk diff.
-The DRV must deliver this with $\geq 1$\,dB to spare, so it needs 1.6\,V pk. The DAC sits
+\noindent At the PA $P_\mathrm{1dB}$ its input is $0.35 \cdot 10^{11/20} = 1.26$\,V pk diff.
+(less than the 1.41\,V pk of v0.4, so the PA gate stress does not grow). The DRV
+$OP_\mathrm{1dB}$ of 2.5\,V pk puts its compression 7\,dB after the PA's, referred to
+the antenna. The UMIX at 0.8\,V pk is 8\,dB after the PA.
+
+\noindent\textit{Verification note.} The behavioural model confirms the cascade with one
+CW tone at the PA (ideal I/Q drive): simulated $OP_\mathrm{1dB} = +25.4$\,dBm, 9.4\,dB
+back-off (v0.4: 6.4\,dB). With the single real mixer both sidebands
+$f_\mathrm{LO} \pm f_\mathrm{BB}$ load the DRV and PA at equal level (a two-tone signal
+with 6\,dB higher peak envelope). The wanted sideband then compresses $\approx 4.5$\,dB
+earlier. SYS-08 is therefore verified with one CW tone (PA and DRV with an RF source, or the
+I/Q TX of the \emph{stretch} variant), not with the single-mixer BB tone test. The DAC sits
 at $-14$\,dBFS. A 10-bit DAC still gives $\approx 42$\,dB SNR there, well above the
 $\approx 25$\,dB needed for 64-QAM, and the UMIX input stays small enough for the
 0.55\,V common mode at 1.1\,V supply.
@@ -282,10 +308,10 @@ $\approx 25$\,dB needed for 64-QAM, and the UMIX input stays small enough for th
 	\textbf{RX} & \textbf{total} & \textbf{37} & \textbf{40.7} & BUD-08 $\leq 45$\,mW \\
 	\midrule
 	TX & UMIX & 6 & 6.6 & as DMIX \\
-	TX & DRV & 25 & 27.5 & class A, 1.6\,V pk into $\geq 100\,\Omega$ diff.\ + transformer loss \\
-	TX & PA & 175 (2\,V) & 350 & PAE $\geq 10$\,\% at $+16$\,dBm \\
+	TX & DRV & 30 & 33 & class A, 2.5\,V pk at the PA gates through a 1:2 step-up transformer + transformer loss \\
+	TX & PA & 190 (2\,V) & 380 & class AB, $OP_\mathrm{1dB}$ $+26$\,dBm; PAE $\geq 10$\,\% at $+16$\,dBm \\
 	TX & LO & 13 & 14.3 & as RX \\
-	\textbf{TX} & \textbf{total} & & \textbf{398} & BUD-09 $\leq 400$\,mW \\
+	\textbf{TX} & \textbf{total} & & \textbf{434} & BUD-09 $\leq 440$\,mW \\
 	\bottomrule
 \end{tabularx}\par\normalsize
 
@@ -302,4 +328,5 @@ $\approx 25$\,dB needed for 64-QAM, and the UMIX input stays small enough for th
 	\change{2026-11-27}{integrator}{Transformer centre tap: ``biases the receiver'' $\to$ secondary DC-floating, receiver biases its own gates}{No bias voltage may cross a block boundary (\specref{4})}{LNA, DMIX, UMIX, DRV, PA}{proposed}
 	\change{2026-11-27}{integrator}{I8: transformer or C + R $\to$ transformer as UMIX load (= BPF tank)}{Rule~1: UMIX already has an inductive load}{UMIX, DRV}{proposed}
 	\change{2026-11-27}{integrator}{Supply current and power: TBD $\to$ budget values (D10 reversed)}{Power budget is a team deliverable (\specref{3}, item~5)}{all}{proposed}
+	\change{2026-12-04}{integrator}{Requirements v0.4 $\to$ v0.5. TX: PA $OP_\mathrm{1dB}$ $+24 \to +26$\,dBm, PA/DRV gain 12/14 $\to$ 15/11\,dB, DRV $OP_\mathrm{1dB}$ 1.6 $\to$ 2.5\,V pk, UMIX $OP_\mathrm{1dB}$ 0.4 $\to$ 0.8\,V pk, BUD-05 pre-PA margin 2 $\to$ 6\,dB, DAC level trim (BUD-06), PA 175 $\to$ 190\,mA, DRV 25 $\to$ 30\,mA, BUD-09 400 $\to$ 440\,mW. RX: DMIX IIP2 $+35 \to +44$\,dBm, LO leak 3 $\to$ 0.3\,mV pk, VGA $-2$\dots54 $\to$ $-4$\dots58\,dB, VGA noise limit at gain $\geq 52$\,dB. LO: DCO coarse range $\geq 13.0$\,GHz, LSB $\leq 6.5$\,MHz}{\texttt{trxsim} v0.4 check: SYS-08 not met (chain $OP_\mathrm{1dB}$ $+21.0$\,dBm, back-off 5.0\,dB), BUD-04 not met ($+31.8$\,dBm), LO-12 top edge not reachable (vtune 2.55\,V). v0.5: all 62 checks met, including worst-case LO-leak phase}{all}{proposed}
 \end{changelog}
