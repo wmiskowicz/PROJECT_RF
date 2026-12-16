@@ -29,7 +29,7 @@ Source: project specification and requirements changeover v0.2.
 	\req{LO-13}{Gain}{N/A}{}
 	\req{LO-14}{Noise}{N/A}{}
 	\req{LO-15}{Linearity}{N/A}{}
-	\req{LO-16}{Supply current}{$\leq 13\,\mathrm{mA}$ (12\,GHz VCO $\approx 4\,\mathrm{mA}$ + $\div 2$ $\approx 3\,\mathrm{mA}$ + I/Q buffers $\approx 6\,\mathrm{mA}$)}{\specref{3}}
+	\req{LO-16}{Supply current}{$\leq 13\,\mathrm{mA}$ (12\,GHz VCO $\approx 4\,\mathrm{mA}$ + $\div 2$ $\approx 4.7\,\mathrm{mA}$ for two CML latches; buffer TBD)}{SYS-04}
 	\req{LO-17}{Power consumption}{$\leq 14.3\,\mathrm{mW}$ at $1.1\,\mathrm{V}$}{SYS-04}
 	\req{LO-22}{Phase noise}{$\leq -110\,\mathrm{dBc/Hz}$ at $1\,\mathrm{MHz}$ offset (Wi-Fi\,6 1024-QAM); I/Q phase error $< 1^\circ$}{SYS-02, SYS-06}
 \end{requirements}
@@ -39,11 +39,12 @@ Source: project specification and requirements changeover v0.2.
 \subsection{Architecture}
 
 The LO is built around a 12\,GHz LC cross-coupled digitally controlled oscillator (DCO)
-followed by a divide-by-2 stage. The divider gives the 6\,GHz LO and a quadrature pair
-(0$^\circ$/90$^\circ$/180$^\circ$/270$^\circ$), so the I/Q phase relation results from the
-divider structure and does not depend on tuning. Running the oscillator at twice the LO
-frequency also moves it away from the 6\,GHz carrier (less pulling from the PA and mixers) and
-improves the phase noise by 6\,dB after division.
+followed by a divide-by-2 stage (\texttt{DIV\_2} built from two CML latches). The divider gives the
+6\,GHz LO and a quadrature pair (0$^\circ$/90$^\circ$/180$^\circ$/270$^\circ$), so the I/Q phase
+relation results from the divider structure and does not depend on tuning. Running the oscillator
+at twice the LO frequency also moves it away from the 6\,GHz carrier (less pulling from the PA
+and mixers) and improves the phase noise by 6\,dB after division. In the current \texttt{LO\_TEST}
+configuration, the output of \texttt{DIV\_2} is taken directly without NMOS source followers.
 
 \paragraph{Behavioural model (Verilog-A, \texttt{dco\_va}).}
 To unblock the other designers before the transistor-level LO exists, an ideal Verilog-A model
@@ -81,24 +82,67 @@ The model has no phase noise, no loading effects (pulling) and no power consumpt
 parameters are taken from the transistor-level design only.
 
 \paragraph{Transistor-level implementation (in progress).}
-The real DCO is a copy of the cross-coupled oscillator from the oscillator laboratory, extended
-with an 8-bit switched-capacitor bank and a varactor:
+The transistor-level DCO is a cross-coupled LC oscillator extended with an 8-bit
+switched-capacitor bank and a varactor, connected directly to \texttt{DIV\_2}:
 \begin{itemize}
-  \item \textbf{Core:} NMOS cross-coupled pair with tail current, two on-chip spiral inductors
-        (\texttt{spiral\_std\_m2za\_za}, $L=640$\,pH each) connected to $V_{DD}$.
+  \item \textbf{Core:} NMOS cross-coupled pair with tail current ($I_{SS}=4$\,mA in current
+        \texttt{LO\_TEST}), two on-chip spiral inductors (\texttt{spiral\_std\_m2za\_za},
+        $L=640.231$\,pH each) connected to $V_{DD}$.
   \item \textbf{Digital tuning \texttt{b\textless7:0\textgreater}:} binary-weighted capacitor
         bank split into a coarse part (bits 7--4) and a fine part (bits 3--0). A single 8-bit
         binary bank over this range would need a unit capacitor of about 0.25\,fF, comparable to
         the off-state capacitance of the switch, so the 4+4 split was chosen.
   \item \textbf{Analogue tuning \texttt{vtune}:} NMOS varactor on each output node
-        (gate on the node, drain and source on \texttt{vtune}).
-  \item \textbf{Output stage:} NMOS source followers, which will be replaced by the buffer
-        described below.
+        (gate on the node, drain and source on \texttt{vtune}), with nominal operating point
+        $V_{\mathrm{tune}}=0.55$\,V.
+  \item \textbf{Divide-by-2 and output stage:} two \texttt{cml\_latch} stages in a master--slave
+        loop driving \texttt{out\_ip/out\_in} and \texttt{out\_qp/out\_qn} directly in
+        \texttt{LO\_TEST} (NMOS source followers were found redundant/detrimental to DC and startup
+        and are omitted in the direct test).
 \end{itemize}
 
 \subsection{Schematic}
-\figplaceholder{DCO schematic with the capacitor bank and the varactor}{fig:lo-schematic}
-\figplaceholder{schematic of the 8-bit capacitor bank}{fig:lo-bank}
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.85\linewidth]{lo/images/lo.png}
+  \caption{Top-level \texttt{LO} schematic connecting \texttt{digitally\_controlled\_oscillastor} (\texttt{I1}) and \texttt{DIV\_2} (\texttt{I0}) with direct quadrature outputs.}
+  \label{fig:lo-top}
+\end{figure}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.85\linewidth]{lo/images/dco.jpg}
+  \caption{Transistor-level DCO schematic (\texttt{I1}) with cross-coupled core, varactors on \texttt{vtune}, fixed capacitors $C_1$, and switched-capacitor bank \texttt{sw} (\texttt{I7}).}
+  \label{fig:lo-schematic}
+\end{figure}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.9\linewidth]{lo/images/sw.png}
+  \caption{8-bit switched-capacitor bank (\texttt{sw}) with binary-weighted fine (bits 0--3) and coarse (bits 4--7) branches.}
+  \label{fig:lo-bank}
+\end{figure}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.85\linewidth]{lo/images/div2.png}
+  \caption{Divide-by-2 (\texttt{DIV\_2}) quadrature stage built from two master--slave \texttt{cml\_latch} instances (\texttt{I0}, \texttt{I1}).}
+  \label{fig:lo-div2}
+\end{figure}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.85\linewidth]{lo/images/latch.jpg}
+  \caption{CML latch schematic (\texttt{cml\_latch}) with $R_0=R_1=290\,\Omega$ and tail current $I_{DC}=2.35\,\mathrm{mA}$.}
+  \label{fig:lo-latch}
+\end{figure}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.85\linewidth]{lo/images/lo_testbench.jpg}
+  \caption{Testbench schematic generating \texttt{b\textless7:0\textgreater} directly from the \texttt{code} variable and \texttt{vtune} from \texttt{vdc=vtune}.}
+  \label{fig:lo-tb}
+\end{figure}
 
 Each bit of the bank consists of two capacitors, one on \texttt{outp} and one on \texttt{outn},
 joined by a middle NMOS switch; two further switches pull the capacitor bottom plates to
@@ -107,14 +151,21 @@ joined by a middle NMOS switch; two further switches pull the capacitor bottom p
 \subsection{Operating point and bias}
 
 \begin{itemize}
-  \item Supply 1.1\,V, tail current $I_{SS}=2.5$\,mA (ideal current source for now), core
-        dissipation about 2.75\,mW.
-  \item Cross-coupled pair and followers: \texttt{nch\_mac}, 5\,$\mu$m/40\,nm.
-  \item Inductors: $L=640.231$\,pH, $w=6\,\mu$m, $r=20\,\mu$m, 3 turns, layer 10.
-  \item Fixed tank capacitors $C_l$ on both nodes, chosen so that code 127 and
-        $V_{\mathrm{tune}}=0.7$\,V give 12\,GHz: $C_l=$ [TODO: final value].
-  \item Varactor: \texttt{nch\_mac}, 10\,$\mu$m/40\,nm as 10 fingers of 1\,$\mu$m (low gate
-        resistance), $V_{\mathrm{tune}}$ operating point 0.7\,V.
+  \item Supply $V_{DD}=1.1$\,V, $V_{SS}=0$\,V; DCO tail current $I_{SS}=4$\,mA (core dissipation
+        about 4.4\,mW at $I_{SS}=4$\,mA; earlier baseline was $I_{SS}=2.5$\,mA / 2.75\,mW).
+  \item Divider (\texttt{DIV\_2}): two \texttt{cml\_latch} instances with $R_0=R_1=290\,\Omega$
+        and tail current $I_{DC}=2.35$\,mA each ($4.7$\,mA total for \texttt{DIV\_2};
+        $M_1/M_2 = 8\,\mu\mathrm{m}/40\,\mathrm{nm}$, $M_3/M_4 = 12\,\mu\mathrm{m}/40\,\mathrm{nm}$,
+        $M_5/M_6 = 12\,\mu\mathrm{m}/40\,\mathrm{nm}$).
+  \item DCO cross-coupled pair: \texttt{nch\_mac}, $5\,\mu\mathrm{m}/40\,\mathrm{nm}$
+        ($M_0, M_2$).
+  \item Inductors: $L=640.231$\,pH, $w=6\,\mu\mathrm{m}$, $r=20\,\mu\mathrm{m}$, 3 turns, layer 10.
+  \item Fixed tank capacitors: $C_1=205$\,fF on both nodes; nominal 12\,GHz DCO / 6\,GHz
+        \texttt{DIV\_2} achieved at $\mathrm{code}=86$ and $V_{\mathrm{tune}}=0.55$\,V with
+        $I_{SS}=4$\,mA.
+  \item Varactor: \texttt{nch\_mac}, $10\,\mu\mathrm{m}/40\,\mathrm{nm}$ as 10 fingers of $1\,\mu\mathrm{m}$
+        (low gate resistance), $V_{\mathrm{tune}}$ operating point $0.55$\,V (adjustable over
+        $0$--$1.1$\,V).
 \end{itemize}
 
 \begin{table}[h]
@@ -137,83 +188,60 @@ Bit & Capacitor per node & Middle switch & Side switches \\ \hline
 
 \subsection{Simulation results}
 
-Conditions: periodic steady state (\texttt{pss}), beat frequency 12\,GHz, oscillator nodes
-\texttt{outp}/\texttt{outn}, 10 harmonics, $t_{stab}=5$\,ns, initial conditions
-$V(\texttt{outp})=1.1$\,V and $V(\texttt{outn})=0$; phase noise from \texttt{pnoise}
-(relative harmonic 1, 10\,kHz--10\,GHz, PM).
-
-\begin{table}[h]
-\centering
-\begin{tabular}{|c|c|}
-\hline
-Code & $f$ [GHz] ($V_{\mathrm{tune}}=0.7$\,V) \\ \hline
-0 & 12.61 \\ \hline
-16 & 12.53 \\ \hline
-32 & 12.45 \\ \hline
-64 & 12.29 \\ \hline
-127 & 11.99 \\ \hline
-128 & 11.99 \\ \hline
-192 & 11.71 \\ \hline
-255 & 11.46 \\ \hline
-\end{tabular}
-\caption{Frequency versus control code.}
-\end{table}
-
-\begin{table}[h]
-\centering
-\begin{tabular}{|c|c|}
-\hline
-$V_{\mathrm{tune}}$ [V] & $f$ [GHz] (code 127) \\ \hline
-0 & 11.95 \\ \hline
-0.3 & 11.97 \\ \hline
-0.5 & 11.98 \\ \hline
-0.7 & 11.99 \\ \hline
-0.9 & 12.01 \\ \hline
-1.1 & 12.01 \\ \hline
-\end{tabular}
-\caption{Frequency versus analogue tuning voltage.}
-\end{table}
-
+In transient simulation (\texttt{LO\_TEST}, \texttt{tran} $0$--$20$\,ns, evaluated in steady state
+over $1$--$20$\,ns with $I_{SS}=4$\,mA, $C_1=205$\,fF, $\mathrm{code}=86$,
+$V_{\mathrm{tune}}=0.55$\,V, and startup initial condition $1$\,V on \texttt{/I3/outp}):
 \begin{itemize}
-  \item \textbf{Digital range:} 11.46--12.61\,GHz (1.15\,GHz, about $\pm4.8\,\%$ around 12\,GHz),
-        i.e.\ 5.73--6.31\,GHz after division. LO-12 requires 5.7--6.45\,GHz, so the upper end is
-        not covered yet (about 140\,MHz short); the range has to be extended.
-        The LSB step falls from 5 to 4\,MHz with increasing code, as expected for $f\propto 1/\sqrt{C}$.
-        Nominal LO of 6\,GHz corresponds to code 127--128.
-  \item \textbf{Analogue range:} about 60\,MHz for $V_{\mathrm{tune}}$ from 0 to 1.1\,V, which covers about
-        12 LSBs. The characteristic flattens above 0.9\,V.
-  \item \textbf{Phase noise:} about $-112$\,dBc/Hz at 1\,MHz offset at 12\,GHz (code 127,
-        $V_{\mathrm{tune}}=0.7$\,V), i.e.\ about $-118$\,dBc/Hz at 6\,GHz after division, without the
-        divider noise [TODO: values at 10\,kHz and 100\,kHz]. LO-22 requires
-        $\le -110$\,dBc/Hz at 1\,MHz, which leaves about 8\,dB for the divider and the buffers.
-  \item \textbf{Figure of merit:} about $-189$\,dBc/Hz. This is optimistic because the tail
-        current source is ideal and the devices are mixed-signal models without layout parasitics.
-  \item \textbf{Amplitude:} the transient waveform shows node voltages of about 0.4--1.85\,V,
-        i.e.\ about 1.45\,V$_{pp}$ per node. The positive peak is about 0.75\,V above $V_{DD}$, so
-        the voltage stress on 1.1\,V devices has to be checked against the PDK limits
-        [TODO: confirm Vmax/Vmin from \texttt{pss}].
+  \item \textbf{Nominal frequencies:} DCO frequency is $11.99$\,GHz and divided output frequency
+        (\texttt{/out\_ip}) is $5.996$\,GHz ($<0.1\,\%$ error relative to $12$\,GHz / $6$\,GHz).
+  \item \textbf{Quadrature phase accuracy:} measured phase shift between differential \texttt{I}
+        (\texttt{out\_ip - out\_in}) and \texttt{Q} (\texttt{out\_qp - out\_qn}) is $-90.38^\circ$,
+        giving a quadrature error of $0.38^\circ$ (meets LO-22 requirement $<1^\circ$).
+  \item \textbf{Output swing and DC level:} direct \texttt{DIV\_2} output shows
+        $724.2\,\mathrm{mV_{pp}}$ single-ended on \texttt{/out\_ip} (spanning roughly $0.28$--$1.16$\,V)
+        with a mean DC level of $759.1\,\mathrm{mV}$ (to be AC-coupled to $0.55$\,V bias per
+        LO-08/LO-09 and checked against LO-10 / LO-11 loading).
+  \item \textbf{Digital tuning trend (transient \texttt{LO\_TEST} at $V_{\mathrm{tune}}=0.55$\,V,
+        $I_{SS}=4$\,mA):} $\mathrm{code}=127 \rightarrow 11.81$\,GHz DCO ($5.907$\,GHz div),
+        $\mathrm{code}=110 \rightarrow 11.89$\,GHz DCO ($5.942$\,GHz div),
+        $\mathrm{code}=86 \rightarrow 11.99$\,GHz DCO ($5.996$\,GHz div), corresponding to roughly
+        $4.5$--$4.7$\,MHz/LSB at 12\,GHz around this operating point.
+  \item \textbf{Earlier PSS/PNoise reference ($V_{\mathrm{tune}}=0.7$\,V, $I_{SS}=2.5$\,mA):}
+        digital range $11.46$--$12.61$\,GHz ($5.73$--$6.31$\,GHz divided; upper end short of
+        $6.45$\,GHz per LO-12), analogue range $\approx 60$\,MHz for $0$--$1.1$\,V, phase noise
+        $\approx -112$\,dBc/Hz at $1$\,MHz offset at 12\,GHz ($\approx -118$\,dBc/Hz at 6\,GHz
+        before divider/buffer noise), FoM $\approx -189$\,dBc/Hz; re-run \texttt{pss}/\texttt{pnoise}
+        at $I_{SS}=4$\,mA, $\mathrm{code}=86$, $V_{\mathrm{tune}}=0.55$\,V and verify device
+        voltage stress.
 \end{itemize}
 
-\figplaceholder{LO simulation results}{fig:lo-results}
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.9\linewidth]{lo/images/lo_results.png}
+  \caption{Transient simulation results in \texttt{LO\_TEST} at $\mathrm{code}=86$, $V_{\mathrm{tune}}=0.55$\,V, $I_{SS}=4$\,mA, and $C_1=205$\,fF.}
+  \label{fig:lo-results}
+\end{figure}
 
 \subsection{Remaining work}
 
 \begin{enumerate}
   \item Extend the digital range to cover 5.7--6.45\,GHz (LO-12) with margin for process spread:
         increase the capacitor unit (coarse 4.3\,fF $\rightarrow$ about 5.2\,fF, fine
-        0.27\,fF $\rightarrow$ about 0.33\,fF), re-tune $C_l$ so that code 127 gives 12\,GHz
-        again, and check corners.
+        0.27\,fF $\rightarrow$ about 0.33\,fF), re-tune $C_1$ and nominal $\mathrm{code}$ (around
+        86 at $V_{\mathrm{tune}}=0.55$\,V, $I_{SS}=4$\,mA) for 6\,GHz divided output, and check
+        corners.
   \item Check monotonicity around the major carries (15$\rightarrow$16, 63$\rightarrow$64,
         127$\rightarrow$128) with finer frequency resolution.
   \item Replace the ideal \texttt{analogLib} capacitors by MIM/MoM capacitors from
         \texttt{tsmcN40}, and the ideal tail source by a real current mirror; re-evaluate phase
         noise and amplitude.
-  \item Reduce the swing if the voltage-stress check requires it (lower $I_{SS}$) and quantify
-        the phase-noise cost.
-  \item Design the output buffer with 0.55\,V common mode and agree amplitude (LO-10) and input
-        impedance with the DMIX and UMIX designers (interfaces I3 and I7).
-  \item Design the divide-by-2 stage (two CML latches in a master--slave loop) producing the
-        I/Q outputs; include its noise and power in the budget (LO-16, LO-17).
+  \item Reduce the swing if the voltage-stress check requires it (adjusting $I_{SS}$ around 4\,mA)
+        and quantify the phase-noise cost.
+  \item Verify output coupling/biasing at $\approx 0.55$\,V with AC coupling ($C + R$) and agree
+        amplitude (LO-10) and load impedance (LO-11) with the DMIX and UMIX designers
+        (interfaces I3 and I7).
+  \item Finalize the divide-by-2 stage (\texttt{DIV\_2} CML latches) and include its noise and
+        power ($\approx 4.7$\,mA at $I_{DC}=2.35$\,mA per latch) in the budget (LO-16, LO-17).
   \item Assemble the final LO cell with the same pins as the behavioural model so that the model
         can be replaced in the top-level testbench without rewiring.
   \item Update the Verilog-A parameters ($f_{\max}$, $f_{\mathrm{step}}$, $k_{VCO}$,
@@ -232,4 +260,5 @@ $V_{\mathrm{tune}}$ [V] & $f$ [GHz] (code 127) \\ \hline
 	\change{2026-11-20}{lo}{Proposed values for TBD fields in LO requirements (quadrature I/Q, Wi-Fi 6)}{Aligned with I3/I7 (DMIX, UMIX), Wi-Fi 6 1024-QAM specs, and 12\,GHz VCO + $\div 2$ architecture}{LO}{proposed}
 	\change{2026-11-27}{lo}{Added Verilog-A model \texttt{dco\_va} (8-bit code, $V_{\mathrm{tune}}$, I/Q outputs at 6\,GHz)}{Lets DMIX/UMIX simulate with the final LO interface before the transistor-level LO exists}{DMIX, UMIX}{done}
 	\change{2026-12-05}{lo}{DCO: 1-bit capacitor switch $\to$ 8-bit bank (4+4) and varactor on $V_{\mathrm{tune}}$}{Digital and analogue tuning requested by the team leader}{LO}{in progress}
+	\change{2026-12-16}{lo}{Calibrated LO\_TEST at code=86, Vtune=0.55\,V, Iss=4\,mA, C1=205\,fF with direct DIV\_2 output}{Achieved 11.99\,GHz DCO / 5.996\,GHz divided output, $-90.38^\circ$ I/Q shift, 724.2\,mVpp, and 759.1\,mV mean DC}{LO}{in progress}
 \end{changelog}
