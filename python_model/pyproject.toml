@@ -1,0 +1,56 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "trxsim"
+version = "0.1.0"
+description = "System model of the 6 GHz Wi-Fi TRX: analytic budget, behavioural simulator, GUI"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "pydantic>=2.0",
+    "PyYAML>=6.0",
+    "PySide6>=6.5",
+    "pyqtgraph>=0.13",
+    "matplotlib>=3.7",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.scripts]
+trxsim = "trxsim.cli:main"
+trxsim-gui = "trxsim.gui.app:main"
+
+# src layout. The bundled data folders live at the top of python_model/ (PLAN.md §3) and
+# are installed as the packages trxsim.presets and trxsim.requirements, so that
+# importlib.resources finds them both in an editable and in a normal install.
+# A new sub-package must be added to the list below.
+[tool.setuptools]
+packages = [
+    "trxsim",
+    "trxsim.params",
+    "trxsim.analysis",
+    "trxsim.sim",
+    "trxsim.report",
+    "trxsim.gui",
+    "trxsim.presets",
+    "trxsim.requirements",
+]
+
+[tool.setuptools.package-dir]
+"" = "src"
+"trxsim.presets" = "presets"
+"trxsim.requirements" = "requirements"
+
+[tool.setuptools.package-data]
+"trxsim.presets" = ["*.yaml"]
+"trxsim.requirements" = ["*.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not slow'"
+markers = ["slow: simulator runtime tests (run with -m slow)"]
